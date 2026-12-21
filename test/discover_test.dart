@@ -27,12 +27,21 @@ void main() {
     expect(items.first.publishedAt?.year, 2026);
   });
 
+  test('looksLikeLink separates links from search words', () {
+    expect(looksLikeLink('https://medium.com/@a/story-123'), isTrue);
+    expect(looksLikeLink('medium.com/@a/story-123'), isTrue);
+    expect(looksLikeLink('example.com/story-123'), isTrue);
+    expect(looksLikeLink('flutter state management'), isFalse);
+    expect(looksLikeLink('design'), isFalse);
+    expect(looksLikeLink(''), isFalse);
+  });
+
   test('slugifyInterest makes Medium tag slugs', () {
     expect(slugifyInterest('Machine Learning'), 'machine-learning');
     expect(slugifyInterest('  UI / UX! '), 'ui-ux');
   });
 
-  testWidgets('Discover shows cached feed at narrow width', (t) async {
+  testWidgets('Homepage discover feed at narrow width', (t) async {
     final item = FeedItem(
       title: 'A very long Medium story title that should wrap nicely',
       url: 'https://medium.com/@a/story-1',
@@ -52,15 +61,26 @@ void main() {
     await t.pumpWidget(MaterialApp(
       home: Scaffold(body: DiscoverPage(onOpen: (_) async {})),
     ));
-    await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('Discover'), findsOneWidget);
+    // Opening reveal plays, then the motion title sequence.
+    await t.pump(const Duration(milliseconds: 1700));
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.text('Discover'), findsNothing);
+    expect(find.text('Read any'), findsOneWidget);
     expect(find.textContaining('very long Medium story'), findsOneWidget);
     expect(find.textContaining('FLUTTER'), findsWidgets);
     // Feed first: no interest picker inline, search bar present.
     expect(find.text('Technology'), findsNothing);
-    expect(find.text('Search Medium stories…'), findsOneWidget);
+    expect(find.text('Search or paste a Medium link'), findsOneWidget);
+    // Scroll: the search bar expands and floats pinned at the top.
+    await t.drag(find.byType(CustomScrollView), const Offset(0, -520));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(
+        t.getTopLeft(find.text('Search or paste a Medium link')).dy,
+        lessThan(70));
+    await t.drag(find.byType(CustomScrollView), const Offset(0, 520));
+    await t.pump(const Duration(milliseconds: 600));
     // Picker lives behind the Tune feed button on its own page.
-    await t.tap(find.text('Tune feed'));
+    await t.tap(find.byIcon(Icons.tune));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Tune your feed'), findsOneWidget);

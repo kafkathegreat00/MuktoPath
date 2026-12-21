@@ -99,12 +99,14 @@ const dStd = Duration(milliseconds: 280);
 const dExit = Duration(milliseconds: 180);
 
 class StaggerIn extends StatelessWidget {
-  final int index; final Widget child;
-  const StaggerIn({super.key, this.index=0, required this.child});
+  final int index; final int delayMs; final Widget child;
+  const StaggerIn({super.key, this.index=0, this.delayMs=0, required this.child});
   @override Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin:0,end:1),
-    duration: Duration(milliseconds: 280 + (index.clamp(0,12)*45)),
-    curve: springSoft,
+    duration: Duration(milliseconds: delayMs + 380 + (index.clamp(0,12)*55)),
+    curve: Interval(
+        delayMs / (delayMs + 380 + (index.clamp(0,12)*55)), 1,
+        curve: springSoft),
     builder: (_,t,child)=>Opacity(opacity:t.clamp(0,1),
       child: Transform.translate(offset: Offset(0, 18*(1-t)),
         child: Transform.scale(scale: .97+.03*t, child: child))),
@@ -584,7 +586,8 @@ class _UnderlinePainter extends CustomPainter {
 }
 
 class MotionTitle extends StatefulWidget {
-  const MotionTitle({super.key});
+  final int delayMs;
+  const MotionTitle({super.key, this.delayMs = 0});
   @override
   State<MotionTitle> createState() => _MotionTitleState();
 }
@@ -595,6 +598,7 @@ class _MotionTitleState extends State<MotionTitle>
   late final AnimationController intro = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1550));
   Timer? rotate;
+  Timer? startDelay;
   int phrase = 0;
   bool get reduced => WidgetsBinding
       .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
@@ -605,7 +609,13 @@ class _MotionTitleState extends State<MotionTitle>
     if (reduced) {
       intro.value = 1;
     } else {
-      intro.forward();
+      if (widget.delayMs > 0) {
+        startDelay = Timer(Duration(milliseconds: widget.delayMs), () {
+          if (mounted) intro.forward();
+        });
+      } else {
+        intro.forward();
+      }
       rotate = Timer.periodic(const Duration(milliseconds: 2600), (_) {
         if (mounted) setState(() => phrase = (phrase + 1) % phrases.length);
       });
@@ -615,6 +625,7 @@ class _MotionTitleState extends State<MotionTitle>
   @override
   void dispose() {
     rotate?.cancel();
+    startDelay?.cancel();
     intro.dispose();
     super.dispose();
   }
@@ -1529,8 +1540,8 @@ class _MorphTabBar extends StatelessWidget{
   final int tab; final ValueChanged<int> onTap;
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
-    const items=[(AnimIconKind.book,'Read'),
-      (AnimIconKind.compass,'Discover'),
+    const items=[(AnimIconKind.compass,'Discover'),
+      (AnimIconKind.book,'Read'),
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
@@ -1761,7 +1772,7 @@ class _HomeState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_home(), DiscoverPage(onOpen: open), _savedPage(), _notesPage(), const SettingsPage()];
+    final pages = [DiscoverPage(onOpen: open), _home(), _savedPage(), _notesPage(), const SettingsPage()];
     return Scaffold(
       body: CornerMarks(child: Stack(children: [
         const Positioned.fill(child: SwissBackdrop()),
@@ -2040,6 +2051,17 @@ String slugifyInterest(String raw) => raw
     .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
     .replaceAll(RegExp(r'^-+|-+$'), '');
 
+/// True when the search field holds a link (paste a Medium link ->
+/// reader) rather than search words.
+bool looksLikeLink(String raw) {
+  final v = raw.trim();
+  if (v.isEmpty || v.contains(RegExp(r'\s'))) return false;
+  if (v.startsWith('http://') || v.startsWith('https://')) return true;
+  if (v.contains('medium.com/')) return true;
+  // bare domain with a path, e.g. example.com/story-123
+  return RegExp(r'^[\w-]+(\.[\w-]+)+/.+').hasMatch(v);
+}
+
 class DiscoverPage extends StatefulWidget {
   final Future<void> Function(Article) onOpen;
   const DiscoverPage({super.key, required this.onOpen});
@@ -2063,6 +2085,8 @@ class _DiscoverState extends State<DiscoverPage> {
   List<FeedItem> searchResults = [];
   bool searching = false;
   String? searchError;
+  bool openingLink = false;
+  int _lastSearchLen = 0;
 
   List<(String, String)> get allInterests => [...builtinInterests, ...custom];
   String labelOf(String slug) => allInterests
@@ -2207,10 +2231,45 @@ class _DiscoverState extends State<DiscoverPage> {
   void clearSearch() => setState(() {
         query = '';
         searchCtrl.clear();
+        _lastSearchLen = 0;
         searchResults = [];
         searchError = null;
         searching = false;
       });
+
+  /// One field, two jobs: a pasted Medium link opens in the reader,
+  /// anything else searches.
+  void submitSearch(String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) return;
+    if (looksLikeLink(v)) {
+      openLink(v);
+    } else {
+      runSearch(v);
+    }
+  }
+
+  Future<void> openLink(String raw) async {
+    if (openingLink) return;
+    var url = raw.trim();
+    if (!url.startsWith('http')) url = 'https://$url';
+    FocusScope.of(context).unfocus();
+    setState(() => openingLink = true);
+    try {
+      final a = await fetchArticle(url);
+      if (!mounted) return;
+      setState(() => openingLink = false);
+      clearSearch();
+      await widget.onOpen(a);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => openingLink = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
 
   /// Article search: Medium tag feeds for the query (full phrase,
   /// then its words) merged with matches from the current feed.
@@ -2372,68 +2431,122 @@ class _DiscoverState extends State<DiscoverPage> {
     );
   }
 
-  Widget _searchBar() {
-    return Row(children: [
-      Expanded(
-        child: Container(
-          height: 52,
-          decoration: BoxDecoration(
-              color: paper,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: espresso.withValues(alpha: .1)),
-              boxShadow: [BoxShadow(
-                  color: espresso.withValues(alpha: .05),
-                  blurRadius: 14, offset: const Offset(0, 5))]),
-          padding: const EdgeInsets.only(left: 16, right: 6),
-          child: Row(children: [
-            Icon(Icons.search, size: 21, color: orange),
-            const SizedBox(width: 9),
-            Expanded(
-              child: TextField(
-                controller: searchCtrl,
-                textInputAction: TextInputAction.search,
-                onSubmitted: runSearch,
-                decoration: const InputDecoration(
-                  hintText: 'Search Medium stories…',
-                  hintStyle: TextStyle(color: muted, fontSize: 14.5),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-                style: const TextStyle(color: espresso, fontSize: 15),
-              ),
-            ),
-            if (query.isNotEmpty || searchCtrl.text.isNotEmpty)
-              Press(
-                onTap: clearSearch,
-                child: const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(Icons.close, size: 19, color: muted),
-                ),
-              ),
-          ]),
-        ),
+  /// Search / paste-link bar. [t] is 0 in flow under the title and
+  /// 1 once scrolled up and pinned: the bar expands wider, lifts
+  /// with a deeper shadow and floats at the top, and the Tune
+  /// button folds down to its icon so the field gets the room.
+  Widget _searchBar(double t) {
+    final hPad = 24 - 12 * t;
+    return Container(
+      // Fill the header extent exactly (92 in flow -> 72 floating).
+      height: 92 - 20 * t,
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      decoration: BoxDecoration(
+        color: cream.withValues(alpha: .94 * t),
+        border: Border(
+            bottom: BorderSide(
+                color: espresso.withValues(alpha: .08 * t))),
       ),
-      const SizedBox(width: 10),
-      // Separate button: opens the algorithm/interest page.
-      Press(
-        onTap: openTune,
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-              color: espresso, borderRadius: BorderRadius.circular(999)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.tune, size: 19, color: orange),
-            const SizedBox(width: 7),
-            const Text('Tune feed',
-                style: TextStyle(
-                    color: cream,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14)),
-          ]),
+      child: Center(child: Row(children: [
+        Expanded(
+          child: Container(
+            height: 52 + 4 * t,
+            decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                    color: espresso.withValues(alpha: .1 + .06 * t)),
+                boxShadow: [BoxShadow(
+                    color: espresso.withValues(alpha: .05 + .09 * t),
+                    blurRadius: 14 + 16 * t,
+                    offset: Offset(0, 5 + 7 * t))]),
+            padding: const EdgeInsets.only(left: 16, right: 6),
+            child: Row(children: [
+              Icon(Icons.search, size: 21, color: orange),
+              const SizedBox(width: 9),
+              Expanded(
+                child: TextField(
+                  controller: searchCtrl,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: submitSearch,
+                  onChanged: (v) {
+                    // A pasted link arrives in one jump: open it
+                    // straight in the reader, no extra tap.
+                    final pasted = v.length - _lastSearchLen > 12;
+                    _lastSearchLen = v.length;
+                    if (pasted && looksLikeLink(v)) submitSearch(v);
+                    setState(() {});
+                  },
+                  decoration: const InputDecoration(
+                    hintText: 'Search or paste a Medium link',
+                    hintStyle: TextStyle(color: muted, fontSize: 14.5),
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                  style: const TextStyle(color: espresso, fontSize: 15),
+                ),
+              ),
+              if (openingLink)
+                Padding(
+                  padding: const EdgeInsets.all(9),
+                  child: SizedBox(
+                      width: 19, height: 19,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: orange)),
+                )
+              else if (query.isNotEmpty || searchCtrl.text.isNotEmpty)
+                Press(
+                  onTap: clearSearch,
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.close, size: 19, color: muted),
+                  ),
+                ),
+            ]),
+          ),
         ),
-      ),
-    ]);
+        SizedBox(width: 10 - 2 * t),
+        // Separate button: opens the algorithm/interest page.
+        // Folds to icon-only while the bar floats.
+        Press(
+          onTap: openTune,
+          child: Container(
+            height: 52 + 4 * t,
+            padding: EdgeInsets.symmetric(horizontal: 16 - 3 * t),
+            decoration: BoxDecoration(
+                color: espresso,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: [BoxShadow(
+                    color: espresso.withValues(alpha: .10 + .12 * t),
+                    blurRadius: 14 + 16 * t,
+                    offset: Offset(0, 5 + 7 * t))]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.tune, size: 19, color: orange),
+              ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: (1 - t).clamp(0.0, 1.0),
+                  child: Opacity(
+                    opacity: (1 - t * 1.6).clamp(0.0, 1.0),
+                    child: const Row(
+                        mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox(width: 7),
+                      Text('Tune feed',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                              color: cream,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14)),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ])),
+    );
   }
 
   /// Full-screen-width editorial card: edge-to-edge image, kicker,
@@ -2449,6 +2562,7 @@ class _DiscoverState extends State<DiscoverPage> {
     ].join('  ·  ');
     return StaggerIn(
       index: index,
+      delayMs: 620,
       child: Press(
         onTap: () => openItem(item),
         child: Container(
@@ -2567,133 +2681,345 @@ class _DiscoverState extends State<DiscoverPage> {
   Widget build(BuildContext context) {
     final inSearch = query.isNotEmpty;
     final feed = inSearch ? searchResults : visible;
-    return RefreshIndicator(
-      color: orange,
-      onRefresh: inSearch ? () => runSearch(query) : refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics()),
-        // No horizontal padding: feed cards run full screen width.
-        // Header pieces carry their own 24px inset.
-        padding: const EdgeInsets.only(top: 28, bottom: 32),
-        children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
-            child: PageHead('YOUR FEED', 'Discover',
-                'Tomar interest onujayi Medium theke golpo.'),
-          ),
-          const SizedBox(height: 22),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: _searchBar(),
-          ),
-          const SizedBox(height: 24),
-          if (inSearch)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: SectionHead('01', 'Results for "$query"',
-                  trailing: TextButton(
-                    onPressed: clearSearch,
-                    child: Text('Feed e firo',
-                        style: TextStyle(
-                            color: orange, fontWeight: FontWeight.w800)),
-                  )),
-            )
-          else ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: SectionHead('01', 'For you', trailing: Press(
-                onTap: refresh,
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Icon(Icons.refresh, size: 20, color: orange),
-                ),
-              )),
-            ),
-            if (selected.length > 1) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Row(children: [
-                  _chip('All', filterSlug == null,
-                      () => setState(() => filterSlug = null)),
-                  for (final slug in selected) ...[
-                    const SizedBox(width: 8),
-                    _chip(labelOf(slug), filterSlug == slug,
-                        () => setState(() => filterSlug = slug)),
-                  ],
-                ]),
+    return Stack(children: [
+      RefreshIndicator(
+        color: orange,
+        onRefresh: inSearch ? () => runSearch(query) : refresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics()),
+          slivers: [
+            // Homepage motion-graphics title (no Discover heading):
+            // plays as the opening reveal lifts.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 30, 24, 0),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const MotionTitle(delayMs: 620),
+                      const SizedBox(height: 14),
+                      const _RiseIn(
+                          delayMs: 1500,
+                          child: Text(
+                              'Search, or paste a link. Read the whole story — just the words.',
+                              style: TextStyle(
+                                  fontSize: 16, height: 1.6, color: muted))),
+                    ]),
               ),
-              const SizedBox(height: 16),
-            ],
+            ),
+            // Scroll korle search bar expand hoye upore float kore.
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _StickySearchDelegate(_searchBar),
+            ),
+            SliverToBoxAdapter(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 12),
+                    if (inSearch)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: SectionHead('01', 'Results for "$query"',
+                            trailing: TextButton(
+                              onPressed: clearSearch,
+                              child: Text('Feed e firo',
+                                  style: TextStyle(
+                                      color: orange,
+                                      fontWeight: FontWeight.w800)),
+                            )),
+                      )
+                    else ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: SectionHead('01', 'For you', trailing: Press(
+                          onTap: refresh,
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child:
+                                Icon(Icons.refresh, size: 20, color: orange),
+                          ),
+                        )),
+                      ),
+                      if (selected.length > 1) ...[
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 24),
+                          child: Row(children: [
+                            _chip('All', filterSlug == null,
+                                () => setState(() => filterSlug = null)),
+                            for (final slug in selected) ...[
+                              const SizedBox(width: 8),
+                              _chip(labelOf(slug), filterSlug == slug,
+                                  () => setState(() => filterSlug = slug)),
+                            ],
+                          ]),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                    ],
+                  ]),
+            ),
+            if (inSearch && searching)
+              const SliverToBoxAdapter(
+                  child: Column(children: [
+                ShimmerBox(h: 240),
+                ShimmerBox(h: 180),
+                ShimmerBox(h: 180),
+              ]))
+            else if (inSearch && searchError != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: EmptyState(Icons.search_off_outlined,
+                      'Kichu pelam na', searchError!),
+                ),
+              )
+            else if (!inSearch && selected.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(children: [
+                    const EmptyState(Icons.explore_outlined, 'Feed khali',
+                        'Tune feed theke interest select korlei ekhane Medium er golpo ashbe.'),
+                    const SizedBox(height: 14),
+                    Press(
+                      onTap: openTune,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 22, vertical: 14),
+                        decoration: BoxDecoration(
+                            color: orange,
+                            borderRadius: BorderRadius.circular(999)),
+                        child: const Text('Tune feed',
+                            style: TextStyle(
+                                color: cream,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15)),
+                      ),
+                    ),
+                  ]),
+                ),
+              )
+            else if (!inSearch && loading && items.isEmpty)
+              const SliverToBoxAdapter(
+                  child: Column(children: [
+                ShimmerBox(h: 240),
+                ShimmerBox(h: 180),
+                ShimmerBox(h: 180),
+                ShimmerBox(h: 180),
+              ]))
+            else if (!inSearch && error != null && items.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: EmptyState(
+                      Icons.wifi_off_outlined, 'Feed ashe nai', error!),
+                ),
+              )
+            else if (feed.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24),
+                  child: EmptyState(Icons.explore_outlined,
+                      'Ekhane kichu nai',
+                      'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.'),
+                ),
+              )
+            else
+              // Full screen width cards, cascading in.
+              SliverList.builder(
+                itemCount: feed.length,
+                itemBuilder: (_, i) => _feedCard(feed[i], i),
+              ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 32),
+                child: (!inSearch && loading && items.isNotEmpty)
+                    ? Center(
+                        child: SizedBox(
+                            width: 20, height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.4, color: orange)))
+                    : const SizedBox.shrink(),
+              ),
+            ),
           ],
-          if (inSearch && searching) ...[
-            const ShimmerBox(h: 240),
-            const ShimmerBox(h: 180),
-            const ShimmerBox(h: 180),
-          ] else if (inSearch && searchError != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: EmptyState(
-                  Icons.search_off_outlined, 'Kichu pelam na', searchError!),
-            )
-          else if (!inSearch && selected.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(children: [
-                const EmptyState(Icons.explore_outlined, 'Feed khali',
-                    'Tune feed theke interest select korlei ekhane Medium er golpo ashbe.'),
-                const SizedBox(height: 14),
-                Press(
-                  onTap: openTune,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 14),
-                    decoration: BoxDecoration(
-                        color: orange,
-                        borderRadius: BorderRadius.circular(999)),
-                    child: const Text('Tune feed',
-                        style: TextStyle(
-                            color: cream,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15)),
-                  ),
+        ),
+      ),
+      // App opening animation over the homepage, once.
+      const Positioned.fill(child: _OpeningReveal()),
+    ]);
+  }
+}
+
+/// Pinned search header: hands the bar a 0..1 progress as it
+/// shrinks into its floating state at the top.
+class _StickySearchDelegate extends SliverPersistentHeaderDelegate {
+  final Widget Function(double t) builder;
+  const _StickySearchDelegate(this.builder);
+  @override
+  double get minExtent => 72;
+  @override
+  double get maxExtent => 92;
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final t = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    return builder(Curves.easeOutCubic.transform(t));
+  }
+
+  @override
+  bool shouldRebuild(_StickySearchDelegate old) => true;
+}
+
+/// App opening sequence (After Effects style): the mark springs in
+/// inside a sweeping orange ring, "Path" tracks in letter by
+/// letter, then the whole sheet wipes up and the homepage title
+/// sequence takes over underneath.
+class _OpeningReveal extends StatefulWidget {
+  const _OpeningReveal();
+  @override
+  State<_OpeningReveal> createState() => _OpeningRevealState();
+}
+
+class _OpeningRevealState extends State<_OpeningReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1500));
+  bool done = false;
+  bool get reduced => WidgetsBinding
+      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    if (reduced) {
+      done = true;
+    } else {
+      c.addStatusListener((st) {
+        if (st == AnimationStatus.completed && mounted) {
+          setState(() => done = true);
+        }
+      });
+      c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  double _seg(double begin, double end, [Curve curve = Curves.easeOutCubic]) =>
+      Interval(begin, end, curve: curve).transform(c.value);
+
+  @override
+  Widget build(BuildContext context) {
+    if (done) return const SizedBox.shrink();
+    final h = MediaQuery.sizeOf(context).height;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: c,
+        builder: (_, __) {
+          final lift = _seg(.62, 1, const Cubic(.7, 0, .2, 1));
+          final markT = _seg(.02, .34, spring);
+          final ringT = _seg(.08, .52);
+          final wordT = _seg(.3, .58);
+          return Transform.translate(
+            offset: Offset(0, -h * lift),
+            child: Container(
+              color: cream,
+              child: Stack(children: [
+                Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(
+                      width: 150, height: 150,
+                      child: Stack(alignment: Alignment.center, children: [
+                        CustomPaint(
+                          size: const Size(150, 150),
+                          painter: _RingPainter(ringT),
+                        ),
+                        Transform.scale(
+                          scale: markT.clamp(0.0, 1.15),
+                          child: Transform.rotate(
+                            angle: -.22 * (1 - markT),
+                            child: const LogoMark(size: 84),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 22),
+                    Opacity(
+                      opacity: wordT.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0, 16 * (1 - wordT)),
+                        child: Text('Path',
+                            style: TextStyle(
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 14 - 10 * wordT,
+                                color: espresso)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Opacity(
+                      opacity: _seg(.42, .62).clamp(0.0, 1.0),
+                      child: Text('READ ANY MEDIUM ARTICLE',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              letterSpacing: 3.4,
+                              fontWeight: FontWeight.w800,
+                              color: orange)),
+                    ),
+                  ]),
+                ),
+                // orange edge riding the wipe
+                Positioned(
+                  left: 0, right: 0, bottom: 0, height: 5,
+                  child: ColoredBox(color: orange),
                 ),
               ]),
-            )
-          else if (!inSearch && loading && items.isEmpty) ...[
-            const ShimmerBox(h: 240),
-            const ShimmerBox(h: 180),
-            const ShimmerBox(h: 180),
-            const ShimmerBox(h: 180),
-          ] else if (!inSearch && error != null && items.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child:
-                  EmptyState(Icons.wifi_off_outlined, 'Feed ashe nai', error!),
-            )
-          else if (feed.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 24),
-              child: EmptyState(Icons.explore_outlined, 'Ekhane kichu nai',
-                  'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.'),
-            )
-          else
-            for (int i = 0; i < feed.length; i++) _feedCard(feed[i], i),
-          if (!inSearch && loading && items.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Center(
-                  child: SizedBox(
-                      width: 20, height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.4, color: orange))),
             ),
-        ],
+          );
+        },
       ),
     );
   }
+}
+
+class _RingPainter extends CustomPainter {
+  final double t;
+  const _RingPainter(this.t);
+  @override
+  void paint(Canvas c, Size s) {
+    final rect = Rect.fromCircle(
+        center: Offset(s.width / 2, s.height / 2), radius: s.width / 2 - 4);
+    c.drawArc(
+        rect,
+        -math.pi / 2,
+        math.pi * 2 * t.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..color = orange
+          ..strokeWidth = 3.5
+          ..strokeCap = StrokeCap.round
+          ..style = PaintingStyle.stroke);
+    // dot riding the ring head
+    final a = -math.pi / 2 + math.pi * 2 * t.clamp(0.0, 1.0);
+    c.drawCircle(
+        Offset(s.width / 2 + math.cos(a) * (s.width / 2 - 4),
+            s.height / 2 + math.sin(a) * (s.height / 2 - 4)),
+        5,
+        Paint()..color = orange);
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.t != t;
 }
 
 
