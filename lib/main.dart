@@ -686,7 +686,7 @@ class _MotionTitleState extends State<MotionTitle>
 
   @override
   Widget build(BuildContext context) {
-    const titleStyle = TextStyle(
+    final titleStyle = TextStyle(
         fontSize: 40,
         height: 1.12,
         letterSpacing: -.9,
@@ -2263,6 +2263,7 @@ class _DiscoverState extends State<DiscoverPage> {
         // Separate button: opens the algorithm/interest page.
         // Folds to icon-only while the bar floats.
         Press(
+          key: const ValueKey('tuneFeed'),
           onTap: openTune,
           child: Container(
             height: 52 + 4 * t,
@@ -2695,9 +2696,9 @@ class _DiscoverState extends State<DiscoverPage> {
                 ),
               )
             else if (feed.isEmpty)
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: EmptyState(Icons.explore_outlined,
                       'Ekhane kichu nai',
                       'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.'),
@@ -3212,6 +3213,42 @@ class _ReaderState extends State<ReaderPage> {
       }
     }
     if (idx != null && idx >= 0 && idx < widget.article.blocks.length) {
+      // Far blocks are not built yet (ListView cache): first jump to
+      // the estimated spot by text-length fraction, let it build,
+      // then settle exactly on the line.
+      if (blockKeys[idx]?.currentContext == null &&
+          scroll.position.maxScrollExtent > 0) {
+        var before = 0, total = 0;
+        for (int i = 0; i < widget.article.blocks.length; i++) {
+          final len = widget.article.blocks[i].text.length + 40;
+          total += len;
+          if (i < idx) before += len;
+        }
+        final est = total == 0
+            ? 0.0
+            : (before + widget.article.blocks[idx].text.length * frac) /
+                total;
+        // maxScrollExtent is only an estimate until far children
+        // build: hop to the estimate, then step toward the target
+        // block (built range tells us the direction) until it exists.
+        scroll.jumpTo((scroll.position.maxScrollExtent * est)
+            .clamp(0.0, scroll.position.maxScrollExtent));
+        await WidgetsBinding.instance.endOfFrame;
+        for (int hop = 0; hop < 16; hop++) {
+          if (!mounted || !scroll.hasClients) return;
+          if (blockKeys[idx]?.currentContext != null) break;
+          final built = [
+            for (final e in blockKeys.entries)
+              if (e.value.currentContext != null) e.key
+          ];
+          if (built.isEmpty) break;
+          final step = scroll.position.viewportDimension * 1.6;
+          final dir = idx > built.reduce(math.max) ? 1 : -1;
+          scroll.jumpTo((scroll.offset + dir * step)
+              .clamp(0.0, scroll.position.maxScrollExtent));
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
       final ctx = blockKeys[idx]?.currentContext;
       final box = ctx?.findRenderObject() as RenderBox?;
       if (box != null && box.hasSize) {

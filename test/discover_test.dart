@@ -80,7 +80,7 @@ void main() {
     await t.drag(find.byType(CustomScrollView), const Offset(0, 520));
     await t.pump(const Duration(milliseconds: 600));
     // Picker lives behind the Tune feed button on its own page.
-    await t.tap(find.text('Tune feed'));
+    await t.tap(find.byKey(const ValueKey('tuneFeed')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Tune your feed'), findsOneWidget);
@@ -93,7 +93,7 @@ void main() {
   testWidgets('Reader jumps to exact highlighted line', (t) async {
     Store.p = Prefs({});
     final blocks = <Block>[
-      for (int i = 0; i < 24; i++)
+      for (int i = 0; i < 48; i++)
         Block('p', 'Paragraph $i. ' + 'Filler words to make it tall. ' * 8),
       const Block('p', 'Before. THE EXACT HIGHLIGHTED LINE lives here. After.'),
       for (int i = 0; i < 10; i++)
@@ -107,9 +107,9 @@ void main() {
             jumpText: 'THE EXACT HIGHLIGHTED LINE')));
     await t.pump();
     // jump delay 420ms + scroll animation 560ms
-    await t.pump(const Duration(milliseconds: 500));
-    await t.pump(const Duration(milliseconds: 700));
-    await t.pump(const Duration(milliseconds: 300));
+    for (int i = 0; i < 48; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
     expect(find.textContaining('THE EXACT HIGHLIGHTED LINE'),
         findsOneWidget);
     final dy = t.getTopLeft(
