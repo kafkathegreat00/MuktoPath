@@ -78,13 +78,55 @@ const accentChoices = <(String, Color)>[
 final accentNotifier = ValueNotifier<Color>(accentChoices.first.$2);
 Color get orange => accentNotifier.value;
 
-const cream = Color(0xFFF6F1E7);
-const paper = Color(0xFFFBF7EE);
-const espresso = Color(0xFF2A1D13);
 const sepiaBg = Color(0xFFF1E4C8);
 const darkBg = Color(0xFF171310);
 const darkPaper = Color(0xFF221A14);
-const muted = Color(0xFF6E5A4E);
+
+// ---- App style system (Customize: theme, buttons, cards, sizing) ----
+// cream/paper/espresso/muted are palette getters, so picking a theme
+// in Customize repaints the whole app, not just the reader.
+class AppPalette {
+  final String name;
+  final Color bg, surface, ink, mutedInk;
+  const AppPalette(this.name, this.bg, this.surface, this.ink, this.mutedInk);
+}
+const appPalettes = <AppPalette>[
+  AppPalette('Cream', Color(0xFFF6F1E7), Color(0xFFFBF7EE),
+      Color(0xFF2A1D13), Color(0xFF6E5A4E)),
+  AppPalette('Porcelain', Color(0xFFF3F3F1), Color(0xFFFFFFFF),
+      Color(0xFF191919), Color(0xFF6E6E6E)),
+  AppPalette('Sepia', Color(0xFFF1E4C8), Color(0xFFF8EED6),
+      Color(0xFF3B2A17), Color(0xFF7D6750)),
+  AppPalette('Midnight', Color(0xFF161210), Color(0xFF221A15),
+      Color(0xFFF2E8D8), Color(0xFFA8937C)),
+  AppPalette('Forest', Color(0xFFE8EFE4), Color(0xFFF4F8EF),
+      Color(0xFF1D2B1D), Color(0xFF5E705E)),
+  AppPalette('Rose', Color(0xFFF7E9E2), Color(0xFFFDF4EE),
+      Color(0xFF35201A), Color(0xFF87665A)),
+];
+
+class StyleState {
+  int palette = 0; // appPalettes index
+  int button = 0; // 0 pill, 1 rounded, 2 sharp, 3 outline pill
+  int card = 0; // 0 editorial, 1 boxed, 2 compact
+  int size = 1; // 0 small, 1 medium, 2 large
+}
+final styleState = StyleState();
+final styleNotifier = ValueNotifier<int>(0);
+void bumpStyle() => styleNotifier.value++;
+
+AppPalette get palette => appPalettes[styleState.palette.clamp(0, appPalettes.length - 1)];
+Color get cream => palette.bg;
+Color get paper => palette.surface;
+Color get espresso => palette.ink;
+Color get muted => palette.mutedInk;
+
+double get uiScale => const [0.92, 1.0, 1.12][styleState.size.clamp(0, 2)];
+double get btnRadius => const [999.0, 18.0, 7.0, 999.0][styleState.button.clamp(0, 3)];
+bool get btnOutline => styleState.button == 3;
+const buttonStyleNames = ['Pill', 'Rounded', 'Sharp', 'Outline'];
+const cardStyleNames = ['Editorial', 'Boxed', 'Compact'];
+const sizeNames = ['Small', 'Medium', 'Large'];
 
 enum ReadTheme { light, sepia, dark }
 
@@ -125,7 +167,7 @@ class SuccessToast extends StatelessWidget {
         Container(width:24,height:24,decoration:BoxDecoration(color:orange,shape:BoxShape.circle),
           child:const Center(child:AnimCheck(true,size:15))),
         const SizedBox(width:9),
-        Flexible(child:Text(text,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:cream,fontWeight:FontWeight.w700))),
+        Flexible(child:Text(text,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(color:cream,fontWeight:FontWeight.w700))),
       ])));
 }
 void showSuccess(BuildContext c,String text){
@@ -210,7 +252,7 @@ PageRoute<T> springRoute<T>(Widget page) => PageRouteBuilder<T>(
 // ---- Visual elements: Swiss grid, dots, ghost type, shapes ----
 class SwissBackdrop extends StatelessWidget {
   final String ghost;
-  const SwissBackdrop({super.key, this.ghost = 'Path'});
+  SwissBackdrop({super.key, this.ghost = 'Path'});
   @override
   Widget build(BuildContext context) => IgnorePointer(child: Stack(children: [
         Positioned.fill(child: CustomPaint(painter: _GridPainter())),
@@ -250,7 +292,7 @@ class _GridPainter extends CustomPainter {
 class SectionHead extends StatelessWidget {
   final String no, title;
   final Widget? trailing;
-  const SectionHead(this.no, this.title, {super.key, this.trailing});
+  SectionHead(this.no, this.title, {super.key, this.trailing});
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 14, top: 4),
@@ -260,7 +302,7 @@ class SectionHead extends StatelessWidget {
           const SizedBox(width: 10),
           Flexible(child: Text(title, maxLines: 1, softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
               color: espresso, letterSpacing: -.4))),
           const SizedBox(width: 14),
           Expanded(child: Container(height: 1, color: espresso.withValues(alpha: .14))),
@@ -272,7 +314,7 @@ class SectionHead extends StatelessWidget {
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title, body;
-  const EmptyState(this.icon, this.title, this.body, {super.key});
+  EmptyState(this.icon, this.title, this.body, {super.key});
   @override
   Widget build(BuildContext context) => StaggerIn(child: Container(
         width: double.infinity,
@@ -289,23 +331,23 @@ class EmptyState extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: orange.withValues(alpha: .4))))),
             Container(width: 56, height: 56,
-              decoration: const BoxDecoration(color: espresso, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: espresso, shape: BoxShape.circle),
               child: Icon(icon, color: orange, size: 27)),
           ])),
           const SizedBox(height: 20),
           Text(title, textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
                   color: espresso, letterSpacing: -.3)),
           const SizedBox(height: 7),
           Text(body, textAlign: TextAlign.center,
-              style: const TextStyle(color: muted, height: 1.55, fontSize: 14)),
+              style: TextStyle(color: muted, height: 1.55, fontSize: 14)),
         ]),
       ));
 }
 
 class PageHead extends StatelessWidget {
   final String eyebrow, title, sub;
-  const PageHead(this.eyebrow, this.title, this.sub, {super.key});
+  PageHead(this.eyebrow, this.title, this.sub, {super.key});
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -316,10 +358,10 @@ class PageHead extends StatelessWidget {
                 fontWeight: FontWeight.w800, color: orange)),
           ]),
           const SizedBox(height: 12),
-          Text(title, style: const TextStyle(fontSize: 38, height: 1.05,
+          Text(title, style: TextStyle(fontSize: 38, height: 1.05,
               fontWeight: FontWeight.w800, color: espresso, letterSpacing: -1)),
           const SizedBox(height: 8),
-          Text(sub, style: const TextStyle(color: muted, height: 1.55, fontSize: 15)),
+          Text(sub, style: TextStyle(color: muted, height: 1.55, fontSize: 15)),
         ]);
 }
 
@@ -379,11 +421,16 @@ class _AppState extends State<MuktoPathApp> {
     super.initState();
     accentNotifier.addListener(() { if (mounted) setState(() {}); });
     appFontNotifier.addListener(() { if (mounted) setState(() {}); });
+    styleNotifier.addListener(() { if (mounted) setState(() {}); });
     Store.init().then((_) {
       final ai = Store.p.getInt('accent') ?? 0;
       if (ai >= 0 && ai < accentChoices.length) {
         accentNotifier.value = accentChoices[ai].$2;
       }
+      styleState.palette = (Store.p.getInt('palette') ?? 0).clamp(0, appPalettes.length - 1);
+      styleState.button = (Store.p.getInt('btnStyle') ?? 0).clamp(0, 3);
+      styleState.card = (Store.p.getInt('cardStyle') ?? 0).clamp(0, 2);
+      styleState.size = (Store.p.getInt('uiSize') ?? 1).clamp(0, 2);
       final af = Store.p.getString('appFont') ?? 'Serif';
       appFontNotifier.value =
           appFonts.firstWhere((f) => f.$1 == af, orElse: () => appFonts.first).$2;
@@ -398,7 +445,10 @@ class _AppState extends State<MuktoPathApp> {
         theme: ThemeData(
           useMaterial3: true,
           scaffoldBackgroundColor: cream,
-          colorScheme: ColorScheme.fromSeed(seedColor: orange, surface: paper),
+          colorScheme: ColorScheme.fromSeed(
+              seedColor: orange, surface: paper,
+              brightness: cream.computeLuminance() < .25
+                  ? Brightness.dark : Brightness.light),
           fontFamily: appFontNotifier.value,
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
             TargetPlatform.android: SwipeTransitionsBuilder(),
@@ -406,7 +456,7 @@ class _AppState extends State<MuktoPathApp> {
           }),
         ),
         home: ready
-            ? (onboarded ? const HomePage() : OnboardingPage(onDone: () => setState(() => onboarded = true)))
+            ? (onboarded ? HomePage() : OnboardingPage(onDone: () => setState(() => onboarded = true)))
             : Scaffold(
                 body: Center(child: CircularProgressIndicator(color: orange))),
       );
@@ -414,7 +464,7 @@ class _AppState extends State<MuktoPathApp> {
 
 class LogoMark extends StatelessWidget {
   final double size;
-  const LogoMark({super.key, this.size = 40});
+  LogoMark({super.key, this.size = 40});
   @override
   Widget build(BuildContext context) => Container(
         width: size,
@@ -587,7 +637,7 @@ class _UnderlinePainter extends CustomPainter {
 
 class MotionTitle extends StatefulWidget {
   final int delayMs;
-  const MotionTitle({super.key, this.delayMs = 0});
+  MotionTitle({super.key, this.delayMs = 0});
   @override
   State<MotionTitle> createState() => _MotionTitleState();
 }
@@ -757,7 +807,7 @@ class _PressState extends State<Press> {
 // ---- animate-ui style animated icons (style recreated in Flutter) ----
 // Line icons that animate on select/tap: book opens, bookmark fills and
 // drops, note lines draw in, gear rotates, marker sweeps, list staggers.
-enum AnimIconKind { book, bookmark, note, gear, highlight, list, text, compass }
+enum AnimIconKind { book, bookmark, note, gear, highlight, list, text, compass, search, sliders, refresh, close, back }
 
 class AnimIcon extends StatelessWidget {
   final AnimIconKind kind;
@@ -783,6 +833,9 @@ class AnimIcon extends StatelessWidget {
       );
 }
 
+/// Premium line icons, drawn by hand: one consistent 1.8 stroke,
+/// round caps/joins, optical sizing on a 24 grid, a soft accent
+/// fill that fades in when active. No stock Material glyphs.
 class _AnimIconPainter extends CustomPainter {
   final AnimIconKind kind;
   final Color color;
@@ -792,10 +845,12 @@ class _AnimIconPainter extends CustomPainter {
   Paint get stroke => Paint()
     ..color = color
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 2
+    ..strokeWidth = 1.8
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
+  Paint get thin => stroke..strokeWidth = 1.4;
   Paint get fill => Paint()..color = color;
+  Paint soft(double a) => Paint()..color = color.withValues(alpha: a);
 
   @override
   void paint(Canvas c, Size s) {
@@ -803,148 +858,246 @@ class _AnimIconPainter extends CustomPainter {
     c.save();
     c.scale(u);
     final p = pose.clamp(-.2, 1.2);
+    final pc = p.clamp(0.0, 1.0);
     switch (kind) {
-      case AnimIconKind.book:
-        // pages spread open as pose grows
-        final spread = 3 + 5 * p;
-        final lift = 2.5 * p;
-        final left = Path()
-          ..moveTo(12, 6 - lift)
-          ..cubicTo(9, 4.5 - lift, 5.5, 4.5, 12 - spread - 1, 5.5)
-          ..lineTo(12 - spread - 1, 18.5)
-          ..cubicTo(6, 17.8, 9.5, 18, 12, 19.5 - lift)
-          ..close();
-        final right = Path()
-          ..moveTo(12, 6 - lift)
-          ..cubicTo(15, 4.5 - lift, 18.5, 4.5, 12 + spread + 1, 5.5)
-          ..lineTo(12 + spread + 1, 18.5)
-          ..cubicTo(18, 17.8, 14.5, 18, 12, 19.5 - lift)
-          ..close();
-        c.drawPath(left, stroke);
-        c.drawPath(right, stroke);
-        c.drawLine(Offset(12, 6 - lift), Offset(12, 19.5 - lift), stroke);
-        if (p > .15) {
-          final a = ((p - .15) / .85).clamp(0.0, 1.0);
-          final lp = Paint()
-            ..color = color.withValues(alpha: a)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..strokeCap = StrokeCap.round;
-          c.drawLine(const Offset(6.2, 9), Offset(6.2 + 3.4 * a, 9.4), lp);
-          c.drawLine(const Offset(6.2, 12.4), Offset(6.2 + 3.4 * a, 12.8), lp);
-          c.drawLine(Offset(17.8 - 3.4 * a, 9.4), const Offset(17.8, 9), lp);
-          c.drawLine(Offset(17.8 - 3.4 * a, 12.8), const Offset(17.8, 12.4), lp);
+      case AnimIconKind.compass:
+        // Fine ring, cardinal ticks, two-tone needle that swings
+        // to north-east and settles when active.
+        c.drawCircle(const Offset(12, 12), 9, stroke);
+        for (int i = 0; i < 4; i++) {
+          final a = i * math.pi / 2 - math.pi / 2;
+          c.drawLine(
+              Offset(12 + 7.4 * math.cos(a), 12 + 7.4 * math.sin(a)),
+              Offset(12 + 8.6 * math.cos(a), 12 + 8.6 * math.sin(a)),
+              thin);
         }
+        final ang = -math.pi / 2 + p * math.pi / 2.8;
+        final dir = Offset(math.cos(ang), math.sin(ang));
+        final side = Offset(-dir.dy, dir.dx);
+        final tip = Offset(12, 12) + dir * 6.4;
+        final tail = Offset(12, 12) - dir * 6.4;
+        final north = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(12 + side.dx * 2.5, 12 + side.dy * 2.5)
+          ..lineTo(12 - side.dx * 2.5, 12 - side.dy * 2.5)
+          ..close();
+        final south = Path()
+          ..moveTo(tail.dx, tail.dy)
+          ..lineTo(12 + side.dx * 2.5, 12 + side.dy * 2.5)
+          ..lineTo(12 - side.dx * 2.5, 12 - side.dy * 2.5)
+          ..close();
+        c.drawPath(south, soft(.16 + .2 * pc));
+        c.drawPath(north, soft(.45 + .55 * pc));
+        c.drawPath(north, thin);
+        c.drawPath(south, thin);
+        c.drawCircle(const Offset(12, 12), 1.7, fill);
+        c.drawCircle(const Offset(12, 12), .8,
+            Paint()..color = Colors.white.withValues(alpha: .9));
       case AnimIconKind.bookmark:
-        final drop = (1 - p) * -2.2;
-        final pop = 1 + .14 * math.sin(t * math.pi);
+        // Rounded-shoulder ribbon; fills and drops in when saved.
+        final drop = (1 - p) * -1.8;
+        final pop = 1 + .12 * math.sin(t * math.pi);
         c.translate(12, 12 + drop);
         c.scale(pop);
         c.translate(-12, -12);
         final ribbon = Path()
-          ..moveTo(7, 4)
-          ..lineTo(17, 4)
-          ..lineTo(17, 20)
-          ..lineTo(12, 15.8)
-          ..lineTo(7, 20)
+          ..moveTo(6.8, 20.4)
+          ..lineTo(6.8, 5.6)
+          ..quadraticBezierTo(6.8, 3.6, 8.8, 3.6)
+          ..lineTo(15.2, 3.6)
+          ..quadraticBezierTo(17.2, 3.6, 17.2, 5.6)
+          ..lineTo(17.2, 20.4)
+          ..lineTo(12, 16.2)
           ..close();
-        if (p > 0) {
-          c.drawPath(ribbon,
-              Paint()..color = color.withValues(alpha: p.clamp(0.0, 1.0)));
-        }
+        if (pc > 0) c.drawPath(ribbon, soft(.22 + .78 * pc));
         c.drawPath(ribbon, stroke);
+        // inner fold line, fades as the fill takes over
+        if (pc < .9) {
+          c.drawLine(const Offset(9.6, 6.6), const Offset(9.6, 15.4),
+              Paint()
+                ..color = color.withValues(alpha: .35 * (1 - pc))
+                ..strokeWidth = 1.4
+                ..strokeCap = StrokeCap.round);
+        }
       case AnimIconKind.note:
+        // Rounded page, folded corner, lines draw in staggered.
         final page = Path()
-          ..moveTo(6, 3.5)
-          ..lineTo(14.5, 3.5)
-          ..lineTo(18.5, 7.5)
-          ..lineTo(18.5, 20.5)
-          ..lineTo(6, 20.5)
+          ..moveTo(6.2, 20.6)
+          ..lineTo(6.2, 5.4)
+          ..quadraticBezierTo(6.2, 3.4, 8.2, 3.4)
+          ..lineTo(14.2, 3.4)
+          ..lineTo(18.4, 7.6)
+          ..lineTo(18.4, 18.6)
+          ..quadraticBezierTo(18.4, 20.6, 16.4, 20.6)
           ..close();
+        c.drawPath(page, soft(.06 + .1 * pc));
         c.drawPath(page, stroke);
         final fold = Path()
-          ..moveTo(14.5, 3.5)
-          ..lineTo(14.5, 7.5)
-          ..lineTo(18.5, 7.5);
-        c.drawPath(fold, stroke);
+          ..moveTo(14.2, 3.4)
+          ..lineTo(14.2, 6.8)
+          ..quadraticBezierTo(14.2, 7.6, 15, 7.6)
+          ..lineTo(18.4, 7.6)
+          ..close();
+        c.drawPath(fold, soft(.25 + .35 * pc));
+        c.drawPath(fold, thin);
         for (int i = 0; i < 3; i++) {
           final lp = ((p * 1.5) - i * .28).clamp(0.0, 1.0);
           if (lp <= 0) continue;
-          final y = 11.5 + i * 3.4;
-          c.drawLine(Offset(9, y), Offset(9 + (i == 2 ? 4.2 : 6.4) * lp, y),
-              stroke..strokeWidth = 1.8);
+          final y = 11.6 + i * 3.3;
+          c.drawLine(Offset(9.2, y),
+              Offset(9.2 + (i == 2 ? 3.8 : 6.2) * lp, y),
+              stroke..strokeWidth = 1.6);
         }
       case AnimIconKind.gear:
+        // Real gear: eight rounded teeth on a ring, hub in middle.
         c.translate(12, 12);
-        c.rotate(p * math.pi / 2);
+        c.rotate(p * math.pi / 2.4);
         c.translate(-12, -12);
+        final gear = Path();
         for (int i = 0; i < 8; i++) {
           final a = i * math.pi / 4;
-          final inner = Offset(12 + 5.6 * math.cos(a), 12 + 5.6 * math.sin(a));
-          final outer = Offset(12 + 8.4 * math.cos(a), 12 + 8.4 * math.sin(a));
-          c.drawLine(inner, outer, stroke..strokeWidth = 2.6);
+          Offset pt(double r, double da) =>
+              Offset(12 + r * math.cos(a + da), 12 + r * math.sin(a + da));
+          if (i == 0) gear.moveTo(pt(6.4, -.30).dx, pt(6.4, -.30).dy);
+          gear.lineTo(pt(8.9, -.17).dx, pt(8.9, -.17).dy);
+          gear.quadraticBezierTo(pt(9.4, 0).dx, pt(9.4, 0).dy,
+              pt(8.9, .17).dx, pt(8.9, .17).dy);
+          gear.lineTo(pt(6.4, .30).dx, pt(6.4, .30).dy);
+          gear.arcToPoint(pt(6.4, math.pi / 4 - .30),
+              radius: const Radius.circular(6.4));
         }
-        c.drawCircle(const Offset(12, 12), 5.4, stroke);
-        c.drawCircle(const Offset(12, 12), 1.9,
-            Paint()..color = color.withValues(alpha: .25 + .75 * p.clamp(0.0, 1.0)));
-      case AnimIconKind.compass:
-        // ring + needle swings to north-east as pose grows
-        c.drawCircle(const Offset(12, 12), 8.6, stroke);
-        final ang = -math.pi / 2 + p * math.pi / 2.6;
-        final tip = Offset(12 + 6.2 * math.cos(ang), 12 + 6.2 * math.sin(ang));
-        final tail = Offset(12 - 6.2 * math.cos(ang), 12 - 6.2 * math.sin(ang));
-        final side = Offset(-math.sin(ang), math.cos(ang));
-        final needle = Path()
-          ..moveTo(tip.dx, tip.dy)
-          ..lineTo(12 + side.dx * 2.4, 12 + side.dy * 2.4)
-          ..lineTo(tail.dx, tail.dy)
-          ..lineTo(12 - side.dx * 2.4, 12 - side.dy * 2.4)
+        gear.close();
+        c.drawPath(gear, soft(.07 + .13 * pc));
+        c.drawPath(gear, stroke);
+        c.drawCircle(const Offset(12, 12), 3.1, stroke);
+        c.drawCircle(const Offset(12, 12), 1.4, soft(.35 + .65 * pc));
+      case AnimIconKind.book:
+        final spread = 4.6 + 3.6 * p;
+        final lift = 1.6 * p;
+        final left = Path()
+          ..moveTo(12, 6.4 - lift)
+          ..cubicTo(9.4, 5.2 - lift, 6.4, 5, 12 - spread, 5.8)
+          ..lineTo(12 - spread, 18.4)
+          ..cubicTo(7, 17.8, 9.8, 18.2, 12, 19.4 - lift)
           ..close();
-        c.drawPath(needle,
-            Paint()..color = color.withValues(alpha: .3 + .7 * p.clamp(0.0, 1.0)));
-        c.drawPath(needle, stroke..strokeWidth = 1.6);
-        c.drawCircle(const Offset(12, 12), 1.6, fill);
+        final right = Path()
+          ..moveTo(12, 6.4 - lift)
+          ..cubicTo(14.6, 5.2 - lift, 17.6, 5, 12 + spread, 5.8)
+          ..lineTo(12 + spread, 18.4)
+          ..cubicTo(17, 17.8, 14.2, 18.2, 12, 19.4 - lift)
+          ..close();
+        c.drawPath(left, soft(.05 + .09 * pc));
+        c.drawPath(right, soft(.05 + .09 * pc));
+        c.drawPath(left, stroke);
+        c.drawPath(right, stroke);
+        c.drawLine(Offset(12, 6.4 - lift), Offset(12, 19.4 - lift), thin);
+        if (pc > .15) {
+          final a = ((pc - .15) / .85).clamp(0.0, 1.0);
+          final lp = Paint()
+            ..color = color.withValues(alpha: .55 * a)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4
+            ..strokeCap = StrokeCap.round;
+          c.drawLine(const Offset(6, 9.4), Offset(6 + 3.2 * a, 9.7), lp);
+          c.drawLine(const Offset(6, 12.6), Offset(6 + 3.2 * a, 12.9), lp);
+          c.drawLine(Offset(18 - 3.2 * a, 9.7), const Offset(18, 9.4), lp);
+          c.drawLine(Offset(18 - 3.2 * a, 12.9), const Offset(18, 12.6), lp);
+        }
       case AnimIconKind.highlight:
-        // marker tip + sweeping underline
-        final sweep = p.clamp(0.0, 1.0);
         final marker = Path()
-          ..moveTo(14.5, 3.5)
-          ..lineTo(20, 9)
-          ..lineTo(11, 18)
-          ..lineTo(6.5, 17.5)
-          ..lineTo(6, 13)
+          ..moveTo(14.6, 3.4)
+          ..lineTo(20.2, 9)
+          ..lineTo(11.4, 17.8)
+          ..lineTo(6.8, 17.2)
+          ..lineTo(6.2, 12.6)
           ..close();
+        c.drawPath(marker, soft(.08 + .14 * pc));
         c.drawPath(marker, stroke);
-        c.drawLine(const Offset(12.8, 6.2), const Offset(17.8, 11.2), stroke);
+        c.drawLine(const Offset(12.9, 6.1), const Offset(17.9, 11.1), thin);
         final hl = Paint()
           ..color = color
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round;
-        c.drawLine(const Offset(4, 21), Offset(4 + 16 * sweep, 21), hl);
+        c.drawLine(const Offset(4, 21), Offset(4 + 16 * pc, 21), hl);
       case AnimIconKind.list:
         for (int i = 0; i < 3; i++) {
           final lp = ((p * 1.5) - i * .28).clamp(0.0, 1.0);
           final y = 6.5 + i * 5.5;
-          final dx = (1 - lp) * 5;
-          c.drawCircle(Offset(5.5 + dx, y), 1.5, fill);
-          c.drawLine(Offset(9.5 + dx, y),
-              Offset(9.5 + dx + (i == 1 ? 7 : 10) * lp, y),
-              stroke..strokeWidth = 2.1);
+          final dx = (1 - lp) * 4;
+          c.drawCircle(Offset(5.2 + dx, y), 1.6, soft(.4 + .6 * lp));
+          c.drawLine(Offset(9.6 + dx, y),
+              Offset(9.6 + dx + (i == 1 ? 6.6 : 9.6) * lp, y),
+              stroke..strokeWidth = 1.9);
         }
       case AnimIconKind.text:
-        final pop = .88 + .12 * p;
+        final pop = .9 + .1 * p;
         c.translate(12, 11);
         c.scale(pop);
         c.translate(-12, -11);
         final a = Path()
-          ..moveTo(7, 18)
-          ..lineTo(12, 5)
-          ..lineTo(17, 18);
+          ..moveTo(6.8, 18)
+          ..lineTo(12, 4.8)
+          ..lineTo(17.2, 18);
         c.drawPath(a, stroke);
-        c.drawLine(const Offset(9.2, 13.8), const Offset(14.8, 13.8), stroke);
-        final sweep = p.clamp(0.0, 1.0);
-        c.drawLine(const Offset(5, 21.4), Offset(5 + 14 * sweep, 21.4),
-            stroke..strokeWidth = 2.4);
+        c.drawLine(const Offset(9.1, 13.6), const Offset(14.9, 13.6), thin);
+        c.drawLine(const Offset(5, 21.4), Offset(5 + 14 * pc, 21.4),
+            stroke..strokeWidth = 2.2);
+      case AnimIconKind.search:
+        c.drawCircle(const Offset(10.8, 10.8), 6.6, stroke);
+        c.drawCircle(const Offset(10.8, 10.8), 6.6, soft(.05));
+        c.drawLine(const Offset(15.8, 15.8), const Offset(20.4, 20.4),
+            stroke..strokeWidth = 2.1);
+        // glass glint
+        c.drawArc(Rect.fromCircle(center: const Offset(10.8, 10.8), radius: 4.4),
+            -2.4, 1.1, false,
+            Paint()
+              ..color = color.withValues(alpha: .45)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4
+              ..strokeCap = StrokeCap.round);
+      case AnimIconKind.sliders:
+        // Three rails, knobs slide to their tuned spots.
+        const ys = [7.0, 12.0, 17.0];
+        const rest = [8.5, 15.5, 10.5];
+        const tuned = [15.5, 8.5, 14.5];
+        for (int i = 0; i < 3; i++) {
+          c.drawLine(Offset(4, ys[i]), Offset(20, ys[i]),
+              Paint()
+                ..color = color.withValues(alpha: .4)
+                ..strokeWidth = 1.8
+                ..strokeCap = StrokeCap.round);
+          final x = rest[i] + (tuned[i] - rest[i]) * pc;
+          c.drawCircle(Offset(x, ys[i]), 2.7, fill);
+          c.drawCircle(Offset(x, ys[i]), 1.1,
+              Paint()..color = Colors.white.withValues(alpha: .92));
+        }
+      case AnimIconKind.refresh:
+        c.translate(12, 12);
+        c.rotate(p * math.pi * 1.5);
+        c.translate(-12, -12);
+        c.drawArc(Rect.fromCircle(center: const Offset(12, 12), radius: 7.6),
+            -.5, 4.6, false, stroke);
+        final tipA = -.5 + 4.6;
+        final tip = Offset(12 + 7.6 * math.cos(tipA), 12 + 7.6 * math.sin(tipA));
+        final head = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(tip.dx - 4.4, tip.dy - .6)
+          ..lineTo(tip.dx - .8, tip.dy + 4.2)
+          ..close();
+        c.drawPath(head, fill);
+      case AnimIconKind.close:
+        final d = 5.4 * (.7 + .3 * pc);
+        c.drawLine(Offset(12 - d, 12 - d), Offset(12 + d, 12 + d), stroke);
+        c.drawLine(Offset(12 + d, 12 - d), Offset(12 - d, 12 + d), stroke);
+      case AnimIconKind.back:
+        final dx = (1 - pc) * 2;
+        c.drawLine(Offset(19 - dx, 12), Offset(5.6 - dx, 12),
+            stroke..strokeWidth = 2);
+        final head = Path()
+          ..moveTo(11 - dx, 5.8)
+          ..lineTo(5.2 - dx, 12)
+          ..lineTo(11 - dx, 18.2);
+        c.drawPath(head, stroke..strokeWidth = 2);
     }
     c.restore();
   }
@@ -993,7 +1146,7 @@ class AnimCheck extends StatelessWidget {
   final bool value;
   final Color color;
   final double size;
-  const AnimCheck(this.value, {super.key, this.color = cream, this.size = 17});
+  const AnimCheck(this.value, {super.key, this.color = const Color(0xFFF6F1E7), this.size = 17});
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         key: ValueKey(value),
@@ -1084,7 +1237,7 @@ class _AccordionState extends State<SpringAccordion> {
               child: Row(children: [
                 Expanded(
                     child: Text(widget.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: espresso))),
@@ -1114,7 +1267,7 @@ class _AccordionState extends State<SpringAccordion> {
 
 class CornerMarks extends StatelessWidget {
   final Widget child;
-  const CornerMarks({super.key, required this.child});
+  CornerMarks({super.key, required this.child});
   @override
   Widget build(BuildContext context) => Stack(children: [
         child,
@@ -1168,20 +1321,21 @@ class _MorphTabBar extends StatelessWidget{
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
     // Icon-only pill: no labels under the icons, just the glyphs.
-    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:78,margin:const EdgeInsets.fromLTRB(14,0,14,14),
+    final navH = 78 * uiScale;
+    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:navH,margin:const EdgeInsets.fromLTRB(14,0,14,14),
       decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
         border:Border.all(color:espresso.withValues(alpha:.08)),
         boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
       child:LayoutBuilder(builder:(_,box){
         final w=box.maxWidth/items.length;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:62,
+          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:navH-16,
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<items.length;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:Semantics(label:items[i].$2,button:true,selected:tab==i,
-              child:SizedBox(height:78,width:double.infinity,child:Center(
+              child:SizedBox(height:navH,width:double.infinity,child:Center(
                 child:AnimIcon(items[i].$1,active:tab==i,
-                    color:tab==i?orange:muted,size:32))))))]),
+                    color:tab==i?orange:muted,size:32*uiScale))))))]),
         ]);}))));
   }
 }
@@ -1231,7 +1385,7 @@ class _OnboardingState extends State<OnboardingPage>{
     ]));
   @override Widget build(BuildContext context)=>AnimatedContainer(duration:dStd,curve:easeOut,color:[cream,sepiaBg,darkBg][themePick],child:Scaffold(backgroundColor:Colors.transparent,body:CornerMarks(child:SafeArea(child:Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(24,18,24,6),child:Row(children:[
-      const LogoMark(size:36),const SizedBox(width:10),
+      LogoMark(size:36),const SizedBox(width:10),
       Text('Path',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:ink)),
       const Spacer(),
       if(step<total-1) TextButton(onPressed:finish,child:Text('Skip',style:TextStyle(color:sub))),
@@ -1285,7 +1439,7 @@ class _OnboardingState extends State<OnboardingPage>{
         decoration:BoxDecoration(color:orange,borderRadius:BorderRadius.circular(999)),
         child:Row(mainAxisSize:MainAxisSize.min,children:[
           AnimatedSwitcher(duration:dMicro,child:Text(step==total-1?'Start reading':'Continue',
-            key:ValueKey(step),style:const TextStyle(color:cream,fontWeight:FontWeight.w800,fontSize:16))),
+            key:ValueKey(step),style:TextStyle(color:cream,fontWeight:FontWeight.w800,fontSize:16))),
           const SizedBox(width:8),
           Icon(step==total-1?Icons.menu_book:Icons.arrow_forward,color:cream,size:18)]))),
     ])),
@@ -1330,7 +1484,8 @@ class _HomeState extends State<HomePage> {
         curve: Curves.easeOutCubic).whenComplete(() => _programmatic = false);
   }
 
-  Future<void> open(Article a) async {
+  Future<void> open(Article a,
+      {String? jumpText, int? jumpBlock, double? jumpPos}) async {
     final h = Store.list('history').where((e) => e['url'] != a.url).toList();
     h.insert(0, {
       'url': a.url,
@@ -1342,7 +1497,9 @@ class _HomeState extends State<HomePage> {
     });
     await Store.setList('history', h.take(50).toList());
     if (!mounted) return;
-    await Navigator.push(context, springRoute(ReaderPage(article: a)));
+    await Navigator.push(context, springRoute(ReaderPage(
+        article: a, jumpText: jumpText, jumpBlock: jumpBlock,
+        jumpPos: jumpPos)));
     setState(() {});
   }
 
@@ -1353,7 +1510,7 @@ class _HomeState extends State<HomePage> {
       // No bottomNavigationBar: the pill floats over the content with a
       // transparent surround, and pages scroll underneath it.
       body: CornerMarks(child: Stack(children: [
-        const Positioned.fill(child: SwissBackdrop()),
+        Positioned.fill(child: SwissBackdrop()),
         SafeArea(bottom: false, child: PageView(
           controller: pageCtrl,
           physics: const PageScrollPhysics(),
@@ -1373,14 +1530,48 @@ class _HomeState extends State<HomePage> {
     );
   }
 
+  /// Highlight/note tap: open its article (cached copy if we have
+  /// one, else fetch) and land exactly where it was made.
+  Future<void> openAnchor(Map<String, dynamic> e,
+      {required bool isNote}) async {
+    final url = e['url'] as String? ?? '';
+    if (url.isEmpty) return;
+    Article? a;
+    for (final list in [Store.list('history'), Store.list('bookmarks')]) {
+      for (final x in list) {
+        if (x['url'] == url && x['article'] is Map) {
+          a = Article.fromJson(Map<String, dynamic>.from(x['article']));
+          break;
+        }
+      }
+      if (a != null) break;
+    }
+    if (a == null) {
+      showSuccess(context, 'Article khultesi…');
+      try {
+        a = await fetchArticle(url);
+      } catch (_) {
+        if (mounted) showSuccess(context, 'Article ta khula gelo na');
+        return;
+      }
+    }
+    if (!mounted) return;
+    await open(a,
+        jumpText: isNote
+            ? (e['anchor'] as String?)
+            : (e['text'] as String?),
+        jumpBlock: (e['block'] as num?)?.toInt(),
+        jumpPos: (e['pos'] as num?)?.toDouble());
+  }
+
   Widget _savedPage() {
     final b = Store.list('bookmarks');
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
-      const PageHead('YOUR LIBRARY', 'Saved',
+      PageHead('YOUR LIBRARY', 'Saved',
           'Bookmarked articles, kept on this phone.'),
       const SizedBox(height: 28),
       if (b.isEmpty)
-        const EmptyState(Icons.bookmark_border, 'Nothing saved yet',
+        EmptyState(Icons.bookmark_border, 'Nothing saved yet',
             'Tap the bookmark in the reader and the article will live here.'),
       for (final e in b)
         Dismissible(
@@ -1392,7 +1583,7 @@ class _HomeState extends State<HomePage> {
             alignment: Alignment.centerRight,
             decoration: BoxDecoration(color: const Color(0xFFA8321F),
                 borderRadius: BorderRadius.circular(20)),
-            child: const Icon(Icons.delete_outline, color: cream, size: 26)),
+            child: Icon(Icons.delete_outline, color: cream, size: 26)),
           onDismissed: (_) async {
             final all = Store.list('bookmarks');
             final removed = all.where((x) => x['url'] == e['url']).toList();
@@ -1424,30 +1615,32 @@ class _HomeState extends State<HomePage> {
     final notes = Store.list('notes');
     final hls = Store.list('highlights');
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
-      const PageHead('YOUR MARGINS', 'Notes',
+      PageHead('YOUR MARGINS', 'Notes',
           'Highlights and notes from articles you read.'),
       const SizedBox(height: 28),
       if (notes.isEmpty && hls.isEmpty)
-        const EmptyState(Icons.sticky_note_2_outlined, 'No notes yet',
+        EmptyState(Icons.sticky_note_2_outlined, 'No notes yet',
             'Add one from the reader, or long-press a line to highlight it.'),
       if (hls.isNotEmpty) ...[
-        const SectionHead('01', 'Highlights'),
+        SectionHead('01', 'Highlights'),
         for (final h in hls.take(30))
-          Container(margin: const EdgeInsets.only(bottom: 10),
+          Press(onTap: () => openAnchor(h, isNote: false),
+          child: Container(margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: paper,
                 borderRadius: BorderRadius.circular(14),
                 border: const Border(left: BorderSide(color: Color(0xFFFFD54F), width: 4))),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(h['text'] ?? '', style: const TextStyle(height: 1.55, color: espresso)),
+              Text(h['text'] ?? '', style: TextStyle(height: 1.55, color: espresso)),
               const SizedBox(height: 5),
-              Text(h['title'] ?? '', style: const TextStyle(fontSize: 12, color: muted)),
-            ])),
+              Text(h['title'] ?? '', style: TextStyle(fontSize: 12, color: muted)),
+            ]))),
         const SizedBox(height: 18),
-        const SectionHead('02', 'Notes'),
+        SectionHead('02', 'Notes'),
       ],
       for (final n in notes)
-        Container(
+        Press(onTap: () => openAnchor(n, isNote: true),
+        child: Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1457,13 +1650,21 @@ class _HomeState extends State<HomePage> {
                   Border(left: BorderSide(color: orange, width: 3))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(n['title'] ?? '',
-                style: const TextStyle(
+                style: TextStyle(
                     fontWeight: FontWeight.w700, color: espresso)),
             const SizedBox(height: 6),
             Text(n['text'] ?? '',
-                style: const TextStyle(height: 1.6, color: espresso)),
+                style: TextStyle(height: 1.6, color: espresso)),
+            if ((n['anchor'] as String? ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('“${n['anchor']}”',
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      height: 1.5, color: muted,
+                      fontStyle: FontStyle.italic)),
+            ],
           ]),
-        ),
+        )),
     ]);
   }
 }
@@ -1482,7 +1683,7 @@ class _ArticleRow extends StatelessWidget {
           decoration: BoxDecoration(shape: BoxShape.circle,
               border: Border.all(color: orange.withValues(alpha: .7), width: 2)))),
         Text(title.isEmpty ? 'P' : title.characters.first,
-            style: const TextStyle(color: cream, fontSize: 24,
+            style: TextStyle(color: cream, fontSize: 24,
                 fontWeight: FontWeight.w800)),
       ]));
   @override
@@ -1505,7 +1706,7 @@ class _ArticleRow extends StatelessWidget {
                   Text(title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w700,
                           height: 1.32,
@@ -1514,7 +1715,7 @@ class _ArticleRow extends StatelessWidget {
                   if (sub.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(sub,
-                        style: const TextStyle(fontSize: 13, color: muted)),
+                        style: TextStyle(fontSize: 13, color: muted)),
                   ],
                 ])),
             const SizedBox(width: 12),
@@ -1957,7 +2158,7 @@ class _DiscoverState extends State<DiscoverPage> {
         padding: EdgeInsets.fromLTRB(14, 9, onRemove != null ? 8 : 14, 9),
         decoration: BoxDecoration(
           color: on ? espresso : paper,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(btnRadius),
           border: Border.all(
               color: on ? espresso : espresso.withValues(alpha: .14)),
         ),
@@ -1994,32 +2195,28 @@ class _DiscoverState extends State<DiscoverPage> {
   /// button folds down to its icon so the field gets the room.
   Widget _searchBar(double t) {
     final hPad = 24 - 12 * t;
+    // No background band at all: the bar floats bare over the feed,
+    // content scrolls underneath it. Only the field itself is solid.
     return Container(
-      // Fill the header extent exactly (92 in flow -> 72 floating).
       height: 92 - 20 * t,
       padding: EdgeInsets.symmetric(horizontal: hPad),
-      decoration: BoxDecoration(
-        color: cream.withValues(alpha: .94 * t),
-        border: Border(
-            bottom: BorderSide(
-                color: espresso.withValues(alpha: .08 * t))),
-      ),
       child: Center(child: Row(children: [
         Expanded(
           child: Container(
             height: 52 + 4 * t,
             decoration: BoxDecoration(
                 color: paper,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(
+                    btnRadius > 60 ? 999 : btnRadius + 8),
                 border: Border.all(
-                    color: espresso.withValues(alpha: .1 + .06 * t)),
+                    color: espresso.withValues(alpha: .12 + .08 * t)),
                 boxShadow: [BoxShadow(
-                    color: espresso.withValues(alpha: .05 + .09 * t),
-                    blurRadius: 14 + 16 * t,
-                    offset: Offset(0, 5 + 7 * t))]),
+                    color: espresso.withValues(alpha: .04 + .08 * t),
+                    blurRadius: 12 + 14 * t,
+                    offset: Offset(0, 4 + 6 * t))]),
             padding: const EdgeInsets.only(left: 16, right: 6),
             child: Row(children: [
-              Icon(Icons.search, size: 21, color: orange),
+              AnimIcon(AnimIconKind.search, size: 22, color: orange, active: true),
               const SizedBox(width: 9),
               Expanded(
                 child: TextField(
@@ -2034,13 +2231,13 @@ class _DiscoverState extends State<DiscoverPage> {
                     if (pasted && looksLikeLink(v)) submitSearch(v);
                     setState(() {});
                   },
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'Search or paste a Medium link',
                     hintStyle: TextStyle(color: muted, fontSize: 14.5),
                     border: InputBorder.none,
                     isDense: true,
                   ),
-                  style: const TextStyle(color: espresso, fontSize: 15),
+                  style: TextStyle(color: espresso, fontSize: 15),
                 ),
               ),
               if (openingLink)
@@ -2054,9 +2251,9 @@ class _DiscoverState extends State<DiscoverPage> {
               else if (query.isNotEmpty || searchCtrl.text.isNotEmpty)
                 Press(
                   onTap: clearSearch,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(8),
-                    child: Icon(Icons.close, size: 19, color: muted),
+                    child: AnimIcon(AnimIconKind.close, size: 19, color: muted, active: true),
                   ),
                 ),
             ]),
@@ -2071,28 +2268,31 @@ class _DiscoverState extends State<DiscoverPage> {
             height: 52 + 4 * t,
             padding: EdgeInsets.symmetric(horizontal: 16 - 3 * t),
             decoration: BoxDecoration(
-                color: espresso,
-                borderRadius: BorderRadius.circular(999),
+                color: btnOutline ? paper : espresso,
+                borderRadius: BorderRadius.circular(btnRadius),
+                border: btnOutline
+                    ? Border.all(color: espresso.withValues(alpha: .35), width: 1.4)
+                    : null,
                 boxShadow: [BoxShadow(
                     color: espresso.withValues(alpha: .10 + .12 * t),
                     blurRadius: 14 + 16 * t,
                     offset: Offset(0, 5 + 7 * t))]),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.tune, size: 19, color: orange),
+              AnimIcon(AnimIconKind.sliders, size: 20, color: orange, active: true),
               ClipRect(
                 child: Align(
                   alignment: Alignment.centerLeft,
                   widthFactor: (1 - t).clamp(0.0, 1.0),
                   child: Opacity(
                     opacity: (1 - t * 1.6).clamp(0.0, 1.0),
-                    child: const Row(
+                    child: Row(
                         mainAxisSize: MainAxisSize.min, children: [
                       SizedBox(width: 7),
                       Text('Tune feed',
                           maxLines: 1,
                           softWrap: false,
                           style: TextStyle(
-                              color: cream,
+                              color: btnOutline ? espresso : cream,
                               fontWeight: FontWeight.w800,
                               fontSize: 14)),
                     ]),
@@ -2106,9 +2306,11 @@ class _DiscoverState extends State<DiscoverPage> {
     );
   }
 
-  /// Full-screen-width editorial card: edge-to-edge image, kicker,
-  /// big title, excerpt, author row, hairline divider. No boxed
-  /// border/shadow — the cheap look Salman called out.
+  /// Feed card, three styles from Customize:
+  /// 0 Editorial — full-bleed image, kicker, big title (default).
+  /// 1 Boxed — inset rounded card, border + soft shadow.
+  /// 2 Compact — small thumb right, dense text, more stories/screen.
+  /// Image height and type scale with the UI size setting.
   Widget _feedCard(FeedItem item, int index) {
     final opening = openingUrl == item.url;
     final saving = savingUrl == item.url;
@@ -2117,119 +2319,240 @@ class _DiscoverState extends State<DiscoverPage> {
       item.interest.toUpperCase(),
       if (when.isNotEmpty) when.toUpperCase(),
     ].join('  ·  ');
+    final saved = isSaved(item);
+    final style = styleState.card;
+    final hero = index == 0 && style != 2;
+
+    Widget kickerRow() => Row(children: [
+          Container(width: 22, height: 2.5, color: orange),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(kicker,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 2.2,
+                    fontWeight: FontWeight.w800,
+                    color: orange)),
+          ),
+          if (opening)
+            SizedBox(
+                width: 18, height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.4, color: orange)),
+        ]);
+
+    Widget authorRow() => Row(children: [
+          Container(
+            width: 30, height: 30,
+            decoration: BoxDecoration(
+                color: espresso, shape: BoxShape.circle),
+            child: Center(
+              child: Text(
+                  (item.author?.isNotEmpty == true ? item.author![0] : 'M')
+                      .toUpperCase(),
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: orange)),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                (item.author ?? '').isNotEmpty
+                    ? item.author!
+                    : 'Medium writer',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    color: espresso,
+                    fontWeight: FontWeight.w700)),
+          ),
+          Press(
+            onTap: () => saveItem(item),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: saving
+                  ? SizedBox(
+                      width: 19, height: 19,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: orange))
+                  : AnimIcon(AnimIconKind.bookmark,
+                      size: 23,
+                      active: saved,
+                      color: saved ? orange : muted),
+            ),
+          ),
+        ]);
+
+    Widget titleText(double size, int lines) => Text(item.title,
+        maxLines: lines,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: size * uiScale,
+            height: 1.22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.5,
+            color: espresso));
+
+    Widget excerptText(int lines) => (item.excerpt ?? '').isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 9),
+            child: Text(item.excerpt!,
+                maxLines: lines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 14.5 * uiScale, height: 1.55, color: muted)));
+
+    Widget image(double h, {double radius = 0}) => item.image == null
+        ? const SizedBox.shrink()
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: Stack(children: [
+              Image.network(item.image!,
+                  height: h,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  frameBuilder: (_, child, frame, __) => AnimatedOpacity(
+                      opacity: frame == null ? 0 : 1,
+                      duration: dStd, curve: easeOut, child: child),
+                  loadingBuilder: (_, child, pr) =>
+                      pr == null ? child : ShimmerBox(h: h),
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              // soft floor gradient so the image settles into the page
+              Positioned(
+                  left: 0, right: 0, bottom: 0, height: 56,
+                  child: IgnorePointer(
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                            Colors.black.withValues(alpha: 0),
+                            Colors.black.withValues(alpha: .18),
+                          ]))))),
+              if (hero)
+                Positioned(
+                    left: 24, bottom: 16,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                          color: espresso.withValues(alpha: .82),
+                          borderRadius: BorderRadius.circular(999)),
+                      child: Text('TOP STORY',
+                          style: TextStyle(
+                              fontSize: 10,
+                              letterSpacing: 2,
+                              fontWeight: FontWeight.w800,
+                              color: cream)),
+                    )),
+            ]));
+
+    Widget body;
+    if (style == 2) {
+      // Compact: thumb right, dense text left.
+      body = Container(
+        width: double.infinity,
+        color: paper,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              kickerRow(),
+              const SizedBox(height: 9),
+              titleText(18.5, 3),
+              excerptText(2),
+              const SizedBox(height: 12),
+              authorRow(),
+            ]),
+          ),
+          if (item.image != null) ...[
+            const SizedBox(width: 16),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(item.image!,
+                  width: 92 * uiScale, height: 92 * uiScale,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+            ),
+          ],
+        ]),
+      );
+    } else if (style == 1) {
+      // Boxed: inset card, image clipped inside.
+      body = Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+        decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: espresso.withValues(alpha: .08)),
+          boxShadow: [BoxShadow(
+              color: espresso.withValues(alpha: .07),
+              blurRadius: 22, offset: const Offset(0, 10))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            image((hero ? 228 : 188) * uiScale),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                kickerRow(),
+                const SizedBox(height: 11),
+                titleText(hero ? 25 : 22, 3),
+                excerptText(2),
+                const SizedBox(height: 15),
+                authorRow(),
+              ]),
+            ),
+          ]),
+        ),
+      );
+    } else {
+      // Editorial: full screen width, edge to edge.
+      body = Container(
+        width: double.infinity,
+        color: paper,
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          image((hero ? 248 : 208) * uiScale),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              kickerRow(),
+              const SizedBox(height: 12),
+              titleText(hero ? 27 : 23, 3),
+              excerptText(2),
+              const SizedBox(height: 16),
+              authorRow(),
+            ]),
+          ),
+        ]),
+      );
+    }
+
     return StaggerIn(
       index: index,
       delayMs: 620,
       child: Press(
         onTap: () => openItem(item),
-        child: Container(
-          width: double.infinity,
-          color: paper,
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (item.image != null)
-              Image.network(item.image!,
-                  height: index == 0 ? 240 : 205,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(width: 22, height: 2.5, color: orange),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(kicker,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 2.2,
-                            fontWeight: FontWeight.w800,
-                            color: orange)),
-                  ),
-                  if (opening)
-                    SizedBox(
-                        width: 18, height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2.4, color: orange)),
-                ]),
-                const SizedBox(height: 12),
-                Text(item.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: index == 0 ? 27 : 23,
-                        height: 1.22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -.5,
-                        color: espresso)),
-                if ((item.excerpt ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 9),
-                  Text(item.excerpt!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 14.5, height: 1.55, color: muted)),
-                ],
-                const SizedBox(height: 16),
-                Row(children: [
-                  Container(
-                    width: 30, height: 30,
-                    decoration: const BoxDecoration(
-                        color: espresso, shape: BoxShape.circle),
-                    child: Center(
-                      child: Text(
-                          (item.author?.isNotEmpty == true
-                                  ? item.author![0]
-                                  : 'M')
-                              .toUpperCase(),
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: orange)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                        (item.author ?? '').isNotEmpty
-                            ? item.author!
-                            : 'Medium writer',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 13.5,
-                            color: espresso,
-                            fontWeight: FontWeight.w700)),
-                  ),
-                  Press(
-                    onTap: () => saveItem(item),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: saving
-                          ? SizedBox(
-                              width: 19, height: 19,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2.4, color: orange))
-                          : Icon(
-                              isSaved(item)
-                                  ? Icons.bookmark
-                                  : Icons.bookmark_border,
-                              size: 22,
-                              color: isSaved(item) ? orange : muted),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 20),
-              ]),
-            ),
+        child: Column(children: [
+          body,
+          if (style != 1) ...[
             Container(height: 1, color: espresso.withValues(alpha: .09)),
             const SizedBox(height: 10),
-          ]),
-        ),
+          ],
+        ]),
       ),
     );
   }
@@ -2254,7 +2577,7 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const MotionTitle(delayMs: 620),
+                      MotionTitle(delayMs: 620),
                     ]),
               ),
             ),
@@ -2287,8 +2610,9 @@ class _DiscoverState extends State<DiscoverPage> {
                           onTap: refresh,
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child:
-                                Icon(Icons.refresh, size: 20, color: orange),
+                            child: AnimIcon(AnimIconKind.refresh,
+                                size: 21, color: orange, active: true,
+                                tick: _refreshCount),
                           ),
                         )),
                       ),
@@ -2333,7 +2657,7 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(children: [
-                    const EmptyState(Icons.explore_outlined, 'Feed khali',
+                    EmptyState(Icons.explore_outlined, 'Feed khali',
                         'Tune feed theke interest select korlei ekhane Medium er golpo ashbe.'),
                     const SizedBox(height: 14),
                     Press(
@@ -2344,7 +2668,7 @@ class _DiscoverState extends State<DiscoverPage> {
                         decoration: BoxDecoration(
                             color: orange,
                             borderRadius: BorderRadius.circular(999)),
-                        child: const Text('Tune feed',
+                        child: Text('Tune feed',
                             style: TextStyle(
                                 color: cream,
                                 fontWeight: FontWeight.w800,
@@ -2426,10 +2750,11 @@ class _StickySearchDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_StickySearchDelegate old) => true;
 }
 
-/// App opening sequence (After Effects style): the mark springs in
-/// inside a sweeping orange ring, "Path" tracks in letter by
-/// letter, then the whole sheet wipes up and the homepage title
-/// sequence takes over underneath.
+/// App opening sequence, professional/editorial: the mark fades
+/// up inside a hairline ring that draws itself, "Path" tracks in
+/// with a rule expanding under it, the kicker fades, then the
+/// whole sheet lifts away cleanly and the homepage title takes
+/// over. Restrained easing, no bounce, ~1.5s total.
 class _OpeningReveal extends StatefulWidget {
   const _OpeningReveal();
   @override
@@ -2439,7 +2764,7 @@ class _OpeningReveal extends StatefulWidget {
 class _OpeningRevealState extends State<_OpeningReveal>
     with SingleTickerProviderStateMixin {
   late final AnimationController c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1500));
+      vsync: this, duration: const Duration(milliseconds: 1550));
   bool done = false;
   bool get reduced => WidgetsBinding
       .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
@@ -2465,7 +2790,8 @@ class _OpeningRevealState extends State<_OpeningReveal>
     super.dispose();
   }
 
-  double _seg(double begin, double end, [Curve curve = Curves.easeOutCubic]) =>
+  double _seg(double begin, double end,
+          [Curve curve = Curves.easeOutCubic]) =>
       Interval(begin, end, curve: curve).transform(c.value);
 
   @override
@@ -2476,61 +2802,74 @@ class _OpeningRevealState extends State<_OpeningReveal>
       child: AnimatedBuilder(
         animation: c,
         builder: (_, __) {
-          final lift = _seg(.62, 1, const Cubic(.7, 0, .2, 1));
-          final markT = _seg(.02, .34, spring);
-          final ringT = _seg(.08, .52);
-          final wordT = _seg(.3, .58);
+          final lift = _seg(.68, 1, const Cubic(.76, 0, .24, 1));
+          final markT = _seg(.04, .4);
+          final ringT = _seg(.1, .55);
+          final wordT = _seg(.34, .62);
+          final ruleT = _seg(.44, .68);
+          final kickT = _seg(.52, .72);
           return Transform.translate(
             offset: Offset(0, -h * lift),
             child: Container(
               color: cream,
               child: Stack(children: [
+                Positioned.fill(child: SwissBackdrop(ghost: '')),
                 Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     SizedBox(
-                      width: 150, height: 150,
+                      width: 148, height: 148,
                       child: Stack(alignment: Alignment.center, children: [
                         CustomPaint(
-                          size: const Size(150, 150),
+                          size: const Size(148, 148),
                           painter: _RingPainter(ringT),
                         ),
-                        Transform.scale(
-                          scale: markT.clamp(0.0, 1.15),
-                          child: Transform.rotate(
-                            angle: -.22 * (1 - markT),
-                            child: const LogoMark(size: 84),
+                        Opacity(
+                          opacity: markT.clamp(0.0, 1.0),
+                          child: Transform.translate(
+                            offset: Offset(0, 14 * (1 - markT)),
+                            child: Transform.scale(
+                              scale: .94 + .06 * markT,
+                              child: LogoMark(size: 82),
+                            ),
                           ),
                         ),
                       ]),
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 30),
                     Opacity(
                       opacity: wordT.clamp(0.0, 1.0),
                       child: Transform.translate(
-                        offset: Offset(0, 16 * (1 - wordT)),
+                        offset: Offset(0, 10 * (1 - wordT)),
                         child: Text('Path',
                             style: TextStyle(
-                                fontSize: 34,
+                                fontSize: 36,
                                 fontWeight: FontWeight.w800,
-                                letterSpacing: 14 - 10 * wordT,
+                                letterSpacing: 16 - 11 * wordT,
                                 color: espresso)),
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 16),
+                    // hairline rule expanding from the centre
+                    Container(
+                      width: 120 * ruleT,
+                      height: 2,
+                      color: orange,
+                    ),
+                    const SizedBox(height: 16),
                     Opacity(
-                      opacity: _seg(.42, .62).clamp(0.0, 1.0),
+                      opacity: kickT.clamp(0.0, 1.0),
                       child: Text('READ ANY MEDIUM ARTICLE',
                           style: TextStyle(
                               fontSize: 10.5,
-                              letterSpacing: 3.4,
+                              letterSpacing: 3.6,
                               fontWeight: FontWeight.w800,
-                              color: orange)),
+                              color: muted)),
                     ),
                   ]),
                 ),
-                // orange edge riding the wipe
+                // fine edge riding the lift
                 Positioned(
-                  left: 0, right: 0, bottom: 0, height: 5,
+                  left: 0, right: 0, bottom: 0, height: 3,
                   child: ColoredBox(color: orange),
                 ),
               ]),
@@ -2556,7 +2895,7 @@ class _RingPainter extends CustomPainter {
         false,
         Paint()
           ..color = orange
-          ..strokeWidth = 3.5
+          ..strokeWidth = 2
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke);
     // dot riding the ring head
@@ -2564,7 +2903,7 @@ class _RingPainter extends CustomPainter {
     c.drawCircle(
         Offset(s.width / 2 + math.cos(a) * (s.width / 2 - 4),
             s.height / 2 + math.sin(a) * (s.height / 2 - 4)),
-        5,
+        3.5,
         Paint()..color = orange);
   }
 
@@ -2662,7 +3001,7 @@ class _InterestTuneState extends State<InterestTunePage> {
     return Scaffold(
       backgroundColor: cream,
       body: Stack(children: [
-        const Positioned.fill(child: SwissBackdrop(ghost: 'Tune')),
+        Positioned.fill(child: SwissBackdrop(ghost: 'Tune')),
         SafeArea(
           child: ListView(
             physics: const BouncingScrollPhysics(),
@@ -2678,11 +3017,11 @@ class _InterestTuneState extends State<InterestTunePage> {
                         shape: BoxShape.circle,
                         border: Border.all(
                             color: espresso.withValues(alpha: .1))),
-                    child: const Icon(Icons.arrow_back, color: espresso),
+                    child: AnimIcon(AnimIconKind.back, color: espresso, size: 22, active: true),
                   ),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Text('Tune your feed',
                       style: TextStyle(
                           fontSize: 26,
@@ -2703,11 +3042,11 @@ class _InterestTuneState extends State<InterestTunePage> {
                 ),
               ]),
               const SizedBox(height: 14),
-              const Text(
+              Text(
                   'Je topic gula select korba, Discover feed e Medium theke oi topic er golpoi ashbe.',
                   style: TextStyle(color: muted, height: 1.55, fontSize: 14.5)),
               const SizedBox(height: 28),
-              const SectionHead('01', 'Your interests'),
+              SectionHead('01', 'Your interests'),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final (label, slug) in allInterests)
                   _chip(label, widget.selected.contains(slug), () {
@@ -2722,7 +3061,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                           : null),
               ]),
               const SizedBox(height: 30),
-              const SectionHead('02', 'Nijer interest'),
+              SectionHead('02', 'Nijer interest'),
               Row(children: [
                 Expanded(
                   child: Container(
@@ -2736,7 +3075,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                       controller: customCtrl,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _add(),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Nijer interest add koro…',
                         hintStyle: TextStyle(color: muted, fontSize: 14),
                         border: InputBorder.none,
@@ -2744,7 +3083,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                         contentPadding: EdgeInsets.symmetric(vertical: 13),
                       ),
                       style:
-                          const TextStyle(color: espresso, fontSize: 14.5),
+                          TextStyle(color: espresso, fontSize: 14.5),
                     ),
                   ),
                 ),
@@ -2759,11 +3098,11 @@ class _InterestTuneState extends State<InterestTunePage> {
                         borderRadius: BorderRadius.circular(999)),
                     child: Center(
                       child: adding
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18, height: 18,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2.4, color: cream))
-                          : const Text('Add',
+                          : Text('Add',
                               style: TextStyle(
                                   color: cream,
                                   fontWeight: FontWeight.w800,
@@ -2773,7 +3112,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                 ),
               ]),
               const SizedBox(height: 8),
-              const Text('Custom interest Medium er tag onujayi feed anbe.',
+              Text('Custom interest Medium er tag onujayi feed anbe.',
                   style: TextStyle(color: muted, fontSize: 12.5)),
               const SizedBox(height: 34),
               Press(
@@ -2783,7 +3122,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                   decoration: BoxDecoration(
                       color: espresso,
                       borderRadius: BorderRadius.circular(999)),
-                  child: const Center(
+                  child: Center(
                     child: Text('Done — feed dekho',
                         style: TextStyle(
                             color: cream,
@@ -2802,7 +3141,12 @@ class _InterestTuneState extends State<InterestTunePage> {
 
 class ReaderPage extends StatefulWidget {
   final Article article;
-  const ReaderPage({super.key, required this.article});
+  // Where to land on open: exact highlighted/noted line.
+  final String? jumpText;
+  final int? jumpBlock;
+  final double? jumpPos;
+  const ReaderPage({super.key, required this.article,
+      this.jumpText, this.jumpBlock, this.jumpPos});
   @override
   State<ReaderPage> createState() => _ReaderState();
 }
@@ -2819,6 +3163,8 @@ class _ReaderState extends State<ReaderPage> {
   String selectedText = '';
   int tickHl = 0, tickNote = 0, tickToc = 0, tickText = 0;
   final headingKeys = <int, GlobalKey>{};
+  final blockKeys = <int, GlobalKey>{};
+  String? flashText;
   double _lastSaved = -1;
   List<Map<String, dynamic>> get highlights => Store.list('highlights')
       .where((e) => e['url'] == widget.article.url).toList();
@@ -2827,13 +3173,81 @@ class _ReaderState extends State<ReaderPage> {
     'pink': Color(0xFFF48FB1), 'green': Color(0xFFA5D6A7),
   };
 
+  /// Find (blockIndex, charOffset) for a piece of selected text.
+  (int, int)? locate(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return null;
+    final blocks = widget.article.blocks;
+    for (int i = 0; i < blocks.length; i++) {
+      final j = blocks[i].text.indexOf(t);
+      if (j >= 0) return (i, j);
+    }
+    // Selection may span lines/blocks: match on a solid fragment.
+    final frag = t.replaceAll(RegExp(r'\s+'), ' ');
+    for (final len in [80, 48, 28]) {
+      if (frag.length < len) continue;
+      final head = frag.substring(0, len);
+      for (int i = 0; i < blocks.length; i++) {
+        final norm = blocks[i].text.replaceAll(RegExp(r'\s+'), ' ');
+        final j = norm.indexOf(head);
+        if (j >= 0) return (i, j);
+      }
+    }
+    return null;
+  }
+
+  /// Scroll so the exact highlighted/noted line sits under the
+  /// app bar, then flash it. Falls back to a saved scroll fraction.
+  Future<void> jumpToAnchor({String? text, int? block, double? pos}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 420));
+    if (!mounted || !scroll.hasClients) return;
+    int? idx = block;
+    var frac = 0.0;
+    if (text != null && text.trim().isNotEmpty) {
+      final found = locate(text);
+      if (found != null) {
+        idx = found.$1;
+        final len = widget.article.blocks[idx].text.length;
+        if (len > 0) frac = (found.$2 / len).clamp(0.0, 1.0);
+      }
+    }
+    if (idx != null && idx >= 0 && idx < widget.article.blocks.length) {
+      final ctx = blockKeys[idx]?.currentContext;
+      final box = ctx?.findRenderObject() as RenderBox?;
+      if (box != null && box.hasSize) {
+        final top = box.localToGlobal(Offset.zero).dy;
+        final target = (scroll.offset + top +
+                box.size.height * frac - 150)
+            .clamp(0.0, scroll.position.maxScrollExtent);
+        await scroll.animateTo(target,
+            duration: const Duration(milliseconds: 560),
+            curve: Curves.easeOutCubic);
+        if (text != null && text.trim().isNotEmpty && mounted) {
+          setState(() => flashText = text.trim());
+          Future<void>.delayed(const Duration(milliseconds: 1800), () {
+            if (mounted) setState(() => flashText = null);
+          });
+        }
+        return;
+      }
+    }
+    if (pos != null && scroll.position.maxScrollExtent > 0) {
+      await scroll.animateTo(
+          scroll.position.maxScrollExtent * pos.clamp(0.0, 1.0),
+          duration: const Duration(milliseconds: 560),
+          curve: Curves.easeOutCubic);
+    }
+  }
+
   Future<void> addHighlight(String color) async {
     final t = selectedText.trim();
     if (t.isEmpty) return;
     final all = Store.list('highlights');
     if (!all.any((e) => e['url'] == widget.article.url && e['text'] == t)) {
+      final loc = locate(t);
       all.insert(0, {'url': widget.article.url, 'title': widget.article.title,
-        'text': t, 'color': color, 'at': DateTime.now().toIso8601String()});
+        'text': t, 'color': color, 'at': DateTime.now().toIso8601String(),
+        'block': loc?.$1, 'offset': loc?.$2});
       await Store.setList('highlights', all);
     }
     if (mounted) { setState(() {}); showSuccess(context, 'Highlighted'); }
@@ -2849,16 +3263,23 @@ class _ReaderState extends State<ReaderPage> {
         return Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 36),
           child: Column(mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Highlights (${hs.length})', style: const TextStyle(
+            Text('Highlights (${hs.length})', style: TextStyle(
                 fontSize: 20, fontWeight: FontWeight.w800, color: espresso)),
             const SizedBox(height: 6),
-            const Text('Long-press any line in the article, then tap a colour.',
+            Text('Tap a highlight to jump to that exact line. Long-press any line, then tap a colour.',
                 style: TextStyle(color: muted, height: 1.5)),
             const SizedBox(height: 16),
-            if (hs.isEmpty) const Text('No highlights yet in this article.',
+            if (hs.isEmpty) Text('No highlights yet in this article.',
                 style: TextStyle(color: muted)),
             Flexible(child: ListView(shrinkWrap: true, children: [
-              for (final h in hs) Container(
+              for (final h in hs) Press(
+                onTap: () {
+                  Navigator.pop(context);
+                  jumpToAnchor(
+                      text: h['text'] as String?,
+                      block: (h['block'] as num?)?.toInt());
+                },
+                child: Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(color: cream,
@@ -2867,7 +3288,7 @@ class _ReaderState extends State<ReaderPage> {
                         color: hlColors[h['color']] ?? hlColors['yellow']!))),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Text(h['text'] ?? '',
-                      style: const TextStyle(height: 1.55, color: espresso))),
+                      style: TextStyle(height: 1.55, color: espresso))),
                   IconButton(icon: const Icon(Icons.delete_outline, size: 20),
                     onPressed: () async {
                       final all = Store.list('highlights')
@@ -2876,7 +3297,7 @@ class _ReaderState extends State<ReaderPage> {
                       await Store.setList('highlights', all);
                       setS(() {}); setState(() {});
                     }),
-                ])),
+                ]))),
             ])),
           ]));
       }));
@@ -2884,15 +3305,26 @@ class _ReaderState extends State<ReaderPage> {
 
   // Paint saved highlights inside the article text.
   TextSpan richSpan(String text, TextStyle style) {
-    final hs = highlights.where((h) =>
-        (h['text'] as String? ?? '').isNotEmpty && text.contains(h['text'])).toList()
-      ..sort((a, b) => (b['text'] as String).length.compareTo((a['text'] as String).length));
+    final hs = <Map<String, dynamic>>[
+      if (flashText != null && text.contains(flashText!))
+        {'text': flashText, 'color': 'orange', 'flash': true},
+      ...highlights.where((h) =>
+        (h['text'] as String? ?? '').isNotEmpty && text.contains(h['text'])),
+    ]..sort((a, b) {
+        if ((a['flash'] == true) != (b['flash'] == true)) {
+          return a['flash'] == true ? -1 : 1;
+        }
+        return (b['text'] as String).length
+            .compareTo((a['text'] as String).length);
+      });
     if (hs.isEmpty) return TextSpan(text: text, style: style);
     var spans = <TextSpan>[TextSpan(text: text, style: style)];
     for (final h in hs) {
       final needle = h['text'] as String;
       final bg = (hlColors[h['color']] ?? hlColors['yellow']!)
-          .withValues(alpha: theme == ReadTheme.dark ? .38 : .55);
+          .withValues(alpha: h['flash'] == true
+              ? .9
+              : (theme == ReadTheme.dark ? .38 : .55));
       final next = <TextSpan>[];
       for (final sp in spans) {
         final t = sp.text ?? '';
@@ -2935,6 +3367,12 @@ fontName = Store.p.getString('readFont') ??
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.jumpText != null || widget.jumpBlock != null ||
+          widget.jumpPos != null) {
+        jumpToAnchor(text: widget.jumpText, block: widget.jumpBlock,
+            pos: widget.jumpPos);
+        return;
+      }
       final savedPos = Store.p.getDouble('pos:${widget.article.url}') ?? 0;
       if (savedPos > .03 && savedPos < .97 && scroll.hasClients) {
         scroll.jumpTo(scroll.position.maxScrollExtent * savedPos);
@@ -2958,11 +3396,11 @@ fontName = Store.p.getString('readFont') ??
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 36),
         child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('In this article', style: TextStyle(fontSize: 20,
+          Text('In this article', style: TextStyle(fontSize: 20,
               fontWeight: FontWeight.w800, color: espresso)),
           const SizedBox(height: 14),
           if (heads.isEmpty)
-            const Text('No headings in this article.', style: TextStyle(color: muted)),
+            Text('No headings in this article.', style: TextStyle(color: muted)),
           Flexible(child: ListView(shrinkWrap: true, children: [
             for (final (i, b) in heads)
               ListTile(
@@ -3037,11 +3475,17 @@ fontName = Store.p.getString('readFont') ??
     );
     if (ok == true && c.text.trim().isNotEmpty) {
       final n = Store.list('notes');
+      final anchor = selectedText.trim();
+      final loc = anchor.isEmpty ? null : locate(anchor);
       n.insert(0, {
         'url': widget.article.url,
         'title': widget.article.title,
         'text': c.text.trim(),
         'at': DateTime.now().toIso8601String(),
+        'anchor': anchor.isEmpty ? null : anchor,
+        'block': loc?.$1,
+        'offset': loc?.$2,
+        'pos': progress,
       });
       await Store.setList('notes', n);
       if (mounted) {
@@ -3108,14 +3552,14 @@ fontName = Store.p.getString('readFont') ??
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Reading',
+                Text('Reading',
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
                         color: espresso)),
                 const SizedBox(height: 18),
                 Row(children: [
-                  const Text('Text size', style: TextStyle(color: espresso)),
+                  Text('Text size', style: TextStyle(color: espresso)),
                   const Spacer(),
                   IconButton(
                       onPressed: () => setS(() => setState(() {
@@ -3139,7 +3583,7 @@ fontName = Store.p.getString('readFont') ??
                           Store.p.setDouble('fontSize', v);
                         }))),
                 Row(children: [
-                  const Text('Line height', style: TextStyle(color: espresso)),
+                  Text('Line height', style: TextStyle(color: espresso)),
                   const Spacer(),
                   for (final (label, v) in [
                     ('Cozy', 1.65),
@@ -3159,7 +3603,7 @@ fontName = Store.p.getString('readFont') ??
                 ]),
                 const SizedBox(height: 14),
                 Row(children: [
-                  const Text('Theme', style: TextStyle(color: espresso)),
+                  Text('Theme', style: TextStyle(color: espresso)),
                   const Spacer(),
                   for (final (label, t, c) in [
                     ('Light', ReadTheme.light, paper),
@@ -3191,7 +3635,7 @@ fontName = Store.p.getString('readFont') ??
                             ]))),
                 ]),
                 const SizedBox(height: 14),
-                const Text('Font', style: TextStyle(color: espresso)),
+                Text('Font', style: TextStyle(color: espresso)),
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final f in readFonts)
@@ -3207,7 +3651,7 @@ fontName = Store.p.getString('readFont') ??
                 ]),
                 const SizedBox(height: 16),
                 Row(children: [
-                  const Text('Margins', style: TextStyle(color: espresso)),
+                  Text('Margins', style: TextStyle(color: espresso)),
                   const Spacer(),
                   for (final (label, v) in [
                     ('Wide', 18.0),
@@ -3227,7 +3671,7 @@ fontName = Store.p.getString('readFont') ??
                 ]),
                 const SizedBox(height: 8),
                 Row(children: [
-                  const Text('Justify text', style: TextStyle(color: espresso)),
+                  Text('Justify text', style: TextStyle(color: espresso)),
                   const Spacer(),
                   SpringSwitch(
                       value: justify,
@@ -3237,7 +3681,7 @@ fontName = Store.p.getString('readFont') ??
                           }))),
                 ]),
                 const SizedBox(height: 8),
-                const Text('Accent', style: TextStyle(color: espresso)),
+                Text('Accent', style: TextStyle(color: espresso)),
                 const SizedBox(height: 10),
                 Wrap(spacing: 12, children: [
                   for (int i = 0; i < accentChoices.length; i++)
@@ -3491,11 +3935,13 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
           ]),
           const SizedBox(height: 26),
           for (int i = 0; i < a.blocks.length; i++)
-            block(a.blocks[i], index: i,
-                dropCap: a.blocks[i].kind == 'p' &&
-                    a.blocks.take(i).every((e) => e.kind != 'p')),
+            KeyedSubtree(
+                key: blockKeys.putIfAbsent(i, () => GlobalKey()),
+                child: block(a.blocks[i], index: i,
+                    dropCap: a.blocks[i].kind == 'p' &&
+                        a.blocks.take(i).every((e) => e.kind != 'p'))),
           const SizedBox(height: 32),
-          const Center(child: LogoMark(size: 36)),
+          Center(child: LogoMark(size: 36)),
           const SizedBox(height: 10),
           Text('Read wall-free with Path',
               textAlign: TextAlign.center,
@@ -3512,7 +3958,7 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
                   blurRadius: 18, offset: const Offset(0, 6))]),
           child: Text('${(progress * 100).round()}%  ·  '
               '${((1 - progress) * a.readTime).ceil()} min left  ·  long-press to highlight',
-              style: const TextStyle(color: cream, fontSize: 12.5,
+              style: TextStyle(color: cream, fontSize: 12.5,
                   fontWeight: FontWeight.w700)))))),
       ]),
     ));
@@ -3529,7 +3975,7 @@ class _SettingsState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
-      const PageHead('MAKE IT YOURS', 'Settings',
+      PageHead('MAKE IT YOURS', 'Settings',
           'Your name, your look, your data.'),
       const SizedBox(height: 28),
       TextFormField(
@@ -3553,10 +3999,10 @@ class _SettingsState extends State<SettingsPage> {
               width: 52, height: 52,
               decoration: BoxDecoration(
                   color: orange, borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.tune, color: Colors.white, size: 28),
+              child: AnimIcon(AnimIconKind.sliders, color: Colors.white, size: 28, active: true),
             ),
             const SizedBox(width: 16),
-            const Expanded(
+            Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -3566,16 +4012,16 @@ class _SettingsState extends State<SettingsPage> {
                             fontSize: 20,
                             fontWeight: FontWeight.w800)),
                     SizedBox(height: 3),
-                    Text('App font, reading font, accent, theme',
+                    Text('Theme, buttons, cards, size, fonts',
                         style: TextStyle(color: Color(0xFFCBBBA9), height: 1.4)),
                   ]),
             ),
-            const Icon(Icons.arrow_forward_ios, color: cream, size: 18),
+            Icon(Icons.arrow_forward_ios, color: cream, size: 18),
           ]),
         ),
       ),
       const SizedBox(height: 36),
-      const SectionHead('01', 'Your data'),
+      SectionHead('01', 'Your data'),
       OutlinedButton.icon(
         onPressed: () async {
           await Store.setList('history', []);
@@ -3593,7 +4039,7 @@ class _SettingsState extends State<SettingsPage> {
             style: TextStyle(color: Color(0xFFA8321F))),
       ),
       const SizedBox(height: 36),
-      const SectionHead('02', 'About'),
+      SectionHead('02', 'About'),
       Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -3604,7 +4050,7 @@ class _SettingsState extends State<SettingsPage> {
               blurRadius: 16, offset: const Offset(0, 6))],
         ),
         child: Row(children: [
-          const LogoMark(size: 54),
+          LogoMark(size: 54),
           const SizedBox(width: 16),
           Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3613,11 +4059,11 @@ class _SettingsState extends State<SettingsPage> {
                   style: TextStyle(color: orange, fontSize: 11,
                       fontWeight: FontWeight.w800, letterSpacing: 2.4)),
               const SizedBox(height: 2),
-              const Text('Salman',
+              Text('Salman',
                   style: TextStyle(color: espresso, fontSize: 24,
                       fontWeight: FontWeight.w800, letterSpacing: -.3)),
               const SizedBox(height: 2),
-              const Text('Path — read freely, every time.',
+              Text('Path — read freely, every time.',
                   style: TextStyle(color: muted, height: 1.4)),
             ],
           )),
@@ -3626,7 +4072,7 @@ class _SettingsState extends State<SettingsPage> {
             decoration: BoxDecoration(
                 color: orange.withValues(alpha: .14),
                 borderRadius: BorderRadius.circular(999)),
-            child: Text('v3.0',
+            child: Text('v3.1',
                 style: TextStyle(color: orange, fontSize: 12,
                     fontWeight: FontWeight.w800)),
           ),
@@ -3644,6 +4090,32 @@ class CustomizePage extends StatefulWidget {
 }
 
 class _CustomizeState extends State<CustomizePage> {
+  // Segmented option row used by button/card/size pickers.
+  Widget _seg(List<String> labels, int value, ValueChanged<int> onPick) =>
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (int i = 0; i < labels.length; i++)
+          Press(
+            onTap: () => setState(() => onPick(i)),
+            child: AnimatedContainer(
+              duration: dStd, curve: springSoft,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: value == i ? espresso : paper,
+                borderRadius: BorderRadius.circular(btnRadius),
+                border: Border.all(
+                    color: value == i
+                        ? espresso
+                        : espresso.withValues(alpha: .16)),
+              ),
+              child: Text(labels[i],
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: value == i ? cream : espresso)),
+            ),
+          ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final appFontName = Store.p.getString('appFont') ?? 'Serif';
@@ -3654,7 +4126,7 @@ class _CustomizeState extends State<CustomizePage> {
     return Scaffold(
       backgroundColor: cream,
       body: Stack(children: [
-        const Positioned.fill(child: SwissBackdrop(ghost: 'Aa')),
+        Positioned.fill(child: SwissBackdrop(ghost: 'Aa')),
         SafeArea(
           child: ListView(
               physics: const BouncingScrollPhysics(),
@@ -3670,18 +4142,18 @@ class _CustomizeState extends State<CustomizePage> {
                           shape: BoxShape.circle,
                           border: Border.all(
                               color: espresso.withValues(alpha: .1))),
-                      child: const Icon(Icons.arrow_back, color: espresso),
+                      child: AnimIcon(AnimIconKind.back, color: espresso, size: 22, active: true),
                     ),
                   ),
                   const SizedBox(width: 14),
-                  const Text('Customize',
+                  Text('Customize',
                       style: TextStyle(
                           fontSize: 26,
                           fontWeight: FontWeight.w800,
                           color: espresso)),
                 ]),
                 const SizedBox(height: 28),
-                const SectionHead('01', 'App font'),
+                SectionHead('01', 'App font'),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final f in appFonts)
                     ChoiceChip(
@@ -3703,13 +4175,13 @@ class _CustomizeState extends State<CustomizePage> {
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                           color: espresso.withValues(alpha: .08))),
-                  child: const Text(
+                  child: Text(
                       'Path — Read any Medium article, wall-free.',
                       style: TextStyle(
                           fontSize: 18, height: 1.5, color: espresso)),
                 ),
                 const SizedBox(height: 28),
-                const SectionHead('02', 'Reading font'),
+                SectionHead('02', 'Reading font'),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final f in readFonts)
                     ChoiceChip(
@@ -3737,7 +4209,7 @@ class _CustomizeState extends State<CustomizePage> {
                           color: espresso)),
                 ),
                 const SizedBox(height: 28),
-                const SectionHead('03', 'Accent colour'),
+                SectionHead('03', 'Accent colour'),
                 Wrap(spacing: 14, runSpacing: 10, children: [
                   for (int i = 0; i < accentChoices.length; i++)
                     Press(
@@ -3759,14 +4231,114 @@ class _CustomizeState extends State<CustomizePage> {
                                       width: 3))),
                           const SizedBox(height: 5),
                           Text(accentChoices[i].$1,
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: espresso)),
                         ])),
                 ]),
                 const SizedBox(height: 28),
-                const SectionHead('04', 'Reading theme'),
+                SectionHead('04', 'App theme'),
+                Wrap(spacing: 14, runSpacing: 12, children: [
+                  for (int i = 0; i < appPalettes.length; i++)
+                    Press(
+                        onTap: () => setState(() {
+                              styleState.palette = i;
+                              Store.p.setInt('palette', i);
+                              bumpStyle();
+                            }),
+                        child: Column(children: [
+                          Container(
+                              width: 54, height: 54,
+                              decoration: BoxDecoration(
+                                  color: appPalettes[i].bg,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                      color: styleState.palette == i
+                                          ? orange
+                                          : espresso.withValues(alpha: .18),
+                                      width: styleState.palette == i ? 3 : 1)),
+                              child: Center(
+                                  child: Container(
+                                      width: 30, height: 30,
+                                      decoration: BoxDecoration(
+                                          color: appPalettes[i].surface,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                              color: appPalettes[i].ink
+                                                  .withValues(alpha: .25))),
+                                      child: Center(
+                                          child: Text('Aa',
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w800,
+                                                  color:
+                                                      appPalettes[i].ink)))))),
+                          const SizedBox(height: 5),
+                          Text(appPalettes[i].name,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: espresso)),
+                        ])),
+                ]),
+                const SizedBox(height: 28),
+                SectionHead('05', 'Buttons'),
+                _seg(buttonStyleNames, styleState.button, (i) {
+                  styleState.button = i;
+                  Store.p.setInt('btnStyle', i);
+                  bumpStyle();
+                }),
+                const SizedBox(height: 14),
+                Row(children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 13),
+                    decoration: BoxDecoration(
+                        color: btnOutline ? paper : espresso,
+                        borderRadius: BorderRadius.circular(btnRadius),
+                        border: btnOutline
+                            ? Border.all(
+                                color: espresso.withValues(alpha: .35),
+                                width: 1.4)
+                            : null),
+                    child: Text('Tune feed',
+                        style: TextStyle(
+                            color: btnOutline ? espresso : cream,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 13),
+                    decoration: BoxDecoration(
+                        color: orange,
+                        borderRadius: BorderRadius.circular(btnRadius)),
+                    child: Text('Read',
+                        style: TextStyle(
+                            color: cream, fontWeight: FontWeight.w800)),
+                  ),
+                ]),
+                const SizedBox(height: 28),
+                SectionHead('06', 'Feed cards'),
+                _seg(cardStyleNames, styleState.card, (i) {
+                  styleState.card = i;
+                  Store.p.setInt('cardStyle', i);
+                  bumpStyle();
+                }),
+                const SizedBox(height: 28),
+                SectionHead('07', 'Size'),
+                _seg(sizeNames, styleState.size, (i) {
+                  styleState.size = i;
+                  Store.p.setInt('uiSize', i);
+                  bumpStyle();
+                }),
+                const SizedBox(height: 8),
+                Text('Cards, titles and the bottom pill grow or shrink.',
+                    style: TextStyle(color: muted, height: 1.5)),
+                const SizedBox(height: 28),
+                SectionHead('08', 'Reading theme'),
                 Row(children: [
                   for (final (label, idx, c) in [
                     ('Light', 0, paper),
@@ -3792,16 +4364,16 @@ class _CustomizeState extends State<CustomizePage> {
                                           width: themeIdx == idx ? 3 : 1))),
                               const SizedBox(height: 5),
                               Text(label,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: espresso)),
                             ]))),
                 ]),
                 const SizedBox(height: 28),
-                const SectionHead('05', 'Text size'),
+                SectionHead('09', 'Text size'),
                 Row(children: [
-                  const Icon(Icons.text_decrease, color: muted),
+                  Icon(Icons.text_decrease, color: muted),
                   Expanded(
                       child: Slider(
                           value: fontSize,
@@ -3811,7 +4383,7 @@ class _CustomizeState extends State<CustomizePage> {
                           activeColor: orange,
                           onChanged: (v) => setState(
                               () => Store.p.setDouble('fontSize', v)))),
-                  const Icon(Icons.text_increase, color: muted),
+                  Icon(Icons.text_increase, color: muted),
                   const SizedBox(width: 8),
                   SlidingNumber(fontSize.round(),
                       style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -3822,7 +4394,7 @@ class _CustomizeState extends State<CustomizePage> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Line height',
+                        Text('Line height',
                             style: TextStyle(color: espresso)),
                         const SizedBox(height: 10),
                         Wrap(spacing: 8, children: [
@@ -3841,7 +4413,7 @@ class _CustomizeState extends State<CustomizePage> {
                                     Store.p.setDouble('lineHeight', v))),
                         ]),
                         const SizedBox(height: 16),
-                        const Text('Margins',
+                        Text('Margins',
                             style: TextStyle(color: espresso)),
                         const SizedBox(height: 10),
                         Wrap(spacing: 8, children: [
@@ -3860,7 +4432,7 @@ class _CustomizeState extends State<CustomizePage> {
                         ]),
                         const SizedBox(height: 14),
                         Row(children: [
-                          const Text('Justify text',
+                          Text('Justify text',
                               style: TextStyle(color: espresso)),
                           const Spacer(),
                           SpringSwitch(

@@ -80,13 +80,41 @@ void main() {
     await t.drag(find.byType(CustomScrollView), const Offset(0, 520));
     await t.pump(const Duration(milliseconds: 600));
     // Picker lives behind the Tune feed button on its own page.
-    await t.tap(find.byIcon(Icons.tune));
+    await t.tap(find.text('Tune feed'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Tune your feed'), findsOneWidget);
     expect(find.text('Technology'), findsOneWidget);
     await t.scrollUntilVisible(find.text('Add'), 200);
     expect(find.text('Add'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Reader jumps to exact highlighted line', (t) async {
+    Store.p = Prefs({});
+    final blocks = <Block>[
+      for (int i = 0; i < 24; i++)
+        Block('p', 'Paragraph $i. ' + 'Filler words to make it tall. ' * 8),
+      const Block('p', 'Before. THE EXACT HIGHLIGHTED LINE lives here. After.'),
+      for (int i = 0; i < 10; i++)
+        Block('p', 'Tail $i. ' + 'More filler words here. ' * 8),
+    ];
+    final a = Article(
+        url: 'https://medium.com/@a/jump-1', title: 'Jump test',
+        source: 'test', readTime: 5, wordCount: 900, blocks: blocks);
+    await t.pumpWidget(MaterialApp(
+        home: ReaderPage(article: a,
+            jumpText: 'THE EXACT HIGHLIGHTED LINE')));
+    await t.pump();
+    // jump delay 420ms + scroll animation 560ms
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump(const Duration(milliseconds: 700));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('THE EXACT HIGHLIGHTED LINE'),
+        findsOneWidget);
+    final dy = t.getTopLeft(
+        find.textContaining('THE EXACT HIGHLIGHTED LINE')).dy;
+    expect(dy, lessThan(320));
     expect(t.takeException(), isNull);
   });
 
