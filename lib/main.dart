@@ -1,20 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'cute_font.dart';
 import 'extract.dart';
 import 'samples.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // Cute rounded face for the home greeting, loaded before first frame
-  // so it never flashes in a fallback font.
-  final loader = FontLoader('Baloo2')
-    ..addFont(Future.value(
-        ByteData.sublistView(base64Decode(baloo2Base64))));
-  await loader.load();
   runApp(const MuktoPathApp());
 }
 
@@ -193,8 +188,10 @@ class SectionHead extends StatelessWidget {
           Text(no, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
               color: orange, letterSpacing: 1.5)),
           const SizedBox(width: 10),
-          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
-              color: espresso, letterSpacing: -.4)),
+          Flexible(child: Text(title, maxLines: 1, softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
+              color: espresso, letterSpacing: -.4))),
           const SizedBox(width: 14),
           Expanded(child: Container(height: 1, color: espresso.withValues(alpha: .14))),
           if (trailing != null) trailing!,
@@ -372,49 +369,638 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(_) => false;
 }
 
-// Home hero: no logo, no seal — just "Greetings / Salman" in the cute
-// rounded Baloo 2 face, starting right under the status bar, full
-// screen width, a quarter of the screen height.
-class GreetingHero extends StatelessWidget {
-  const GreetingHero({super.key});
+// ---- Home motion graphics (After Effects style, demo approved) ----
+// No logo, no seal, nothing above the title. The title plays as a
+// sequence: "Read any" slides in behind an orange wipe bar, then
+// "Medium article," slides in from the other side, then the accent
+// line lands and keeps rotating phrases with a hand-drawn underline.
+class _RiseIn extends StatefulWidget {
+  final int delayMs;
+  final Widget child;
+  const _RiseIn({required this.delayMs, required this.child});
+  @override
+  State<_RiseIn> createState() => _RiseInState();
+}
+
+class _RiseInState extends State<_RiseIn> with SingleTickerProviderStateMixin {
+  late final AnimationController c = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: widget.delayMs + 620));
+  @override
+  void initState() {
+    super.initState();
+    if (WidgetsBinding
+        .instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      c.value = 1;
+    } else {
+      c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    Widget line(String text, Color color) => Expanded(
-          child: SizedBox.expand(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              alignment: Alignment.centerLeft,
-              child: Text(text,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontFamily: 'Baloo2',
-                    fontSize: 200,
-                    height: 1,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -2,
-                    color: color,
-                  )),
-            ),
-          ),
-        );
-    return SizedBox(
-      width: size.width,
-      height: size.height * 0.25,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            line('Greetings', espresso),
-            line('Salman', orange),
-          ],
-        ),
-      ),
-    );
+    final total = widget.delayMs + 620;
+    final anim = CurvedAnimation(
+        parent: c,
+        curve: Interval(widget.delayMs / total, 1, curve: springSoft));
+    return AnimatedBuilder(
+        animation: anim,
+        builder: (_, child) {
+          final t = anim.value;
+          return Opacity(
+              opacity: t.clamp(0.0, 1.0),
+              child: Transform.translate(
+                  offset: Offset(0, 34 * (1 - t)),
+                  child: Transform.scale(
+                      scale: .965 + .035 * t, child: child)));
+        },
+        child: widget.child);
   }
 }
 
+double _textWidth(BuildContext context, String text, TextStyle style) {
+  final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      maxLines: 1)
+    ..layout();
+  return tp.width;
+}
+
+class _WipeLine extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  final double t; // 0..1 reveal
+  final bool fromRight;
+  const _WipeLine(this.text, this.style, this.t, {this.fromRight = false});
+  @override
+  Widget build(BuildContext context) {
+    final reveal = t.clamp(0.0, 1.0);
+    final tw = _textWidth(context, text, style);
+    final lh = (style.fontSize ?? 16) * (style.height ?? 1.1);
+    final barX = fromRight ? tw * (1 - reveal) - 3 : tw * reveal - 3;
+    return SizedBox(
+        width: tw,
+        height: lh,
+        child: Stack(clipBehavior: Clip.none, children: [
+          ClipRect(
+              child: Align(
+                  alignment:
+                      fromRight ? Alignment.centerRight : Alignment.centerLeft,
+                  widthFactor: reveal == 0 ? 0.001 : reveal,
+                  child: SizedBox(
+                      width: tw,
+                      child: Transform.translate(
+                          offset: Offset(
+                              (fromRight ? 46 : -46) * (1 - reveal), 0),
+                          child: Text(text,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: style))))),
+          if (reveal > 0 && reveal < 1)
+            Positioned(
+                left: barX,
+                top: 3,
+                bottom: 3,
+                width: 6,
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: orange,
+                        borderRadius: BorderRadius.circular(3)))),
+        ]));
+  }
+}
+
+class _UnderlinePainter extends CustomPainter {
+  final double t;
+  _UnderlinePainter(this.t);
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()
+      ..color = orange
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final w = s.width * t.clamp(0.0, 1.0);
+    final path = Path()..moveTo(1, s.height * .62);
+    // gentle hand-drawn wave, drawn left to right
+    for (double x = 1; x <= w; x += 4) {
+      path.lineTo(x, s.height * .62 + math.sin(x / 26) * 1.6);
+    }
+    c.drawPath(path, p);
+  }
+
+  @override
+  bool shouldRepaint(_UnderlinePainter old) => old.t != t;
+}
+
+class MotionTitle extends StatefulWidget {
+  const MotionTitle({super.key});
+  @override
+  State<MotionTitle> createState() => _MotionTitleState();
+}
+
+class _MotionTitleState extends State<MotionTitle>
+    with SingleTickerProviderStateMixin {
+  static const phrases = ['wall-free.', 'no paywall.', 'just the words.'];
+  late final AnimationController intro = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1550));
+  Timer? rotate;
+  int phrase = 0;
+  bool get reduced => WidgetsBinding
+      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    if (reduced) {
+      intro.value = 1;
+    } else {
+      intro.forward();
+      rotate = Timer.periodic(const Duration(milliseconds: 2600), (_) {
+        if (mounted) setState(() => phrase = (phrase + 1) % phrases.length);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    rotate?.cancel();
+    intro.dispose();
+    super.dispose();
+  }
+
+  double _seg(double begin, double end) =>
+      Interval(begin, end, curve: Curves.easeOutCubic)
+          .transform(intro.value);
+
+  @override
+  Widget build(BuildContext context) {
+    const titleStyle = TextStyle(
+        fontSize: 40,
+        height: 1.12,
+        letterSpacing: -.9,
+        fontWeight: FontWeight.w800,
+        color: espresso);
+    const accentStyle = TextStyle(
+        fontSize: 40,
+        height: 1.12,
+        letterSpacing: -.9,
+        fontWeight: FontWeight.w800,
+        color: orange);
+    return AnimatedBuilder(
+        animation: intro,
+        builder: (_, __) {
+          final accentT = _seg(.52, .86);
+          return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _WipeLine('Read any', titleStyle, _seg(0, .38)),
+                _WipeLine('Medium article,', titleStyle, _seg(.26, .64),
+                    fromRight: true),
+                Opacity(
+                    opacity: accentT.clamp(0.0, 1.0),
+                    child: Transform.translate(
+                        offset: Offset(0, 26 * (1 - accentT)),
+                        child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 460),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            layoutBuilder: (cur, prev) => Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [...prev, if (cur != null) cur]),
+                            transitionBuilder: (child, anim) =>
+                                AnimatedBuilder(
+                                    animation: anim,
+                                    builder: (_, ch) {
+                                      final v = anim.value;
+                                      final incoming =
+                                          (child.key as ValueKey).value ==
+                                              phrase;
+                                      return Opacity(
+                                          opacity: v.clamp(0.0, 1.0),
+                                          child: Transform.translate(
+                                              offset: Offset(
+                                                  0,
+                                                  incoming
+                                                      ? 30 * (1 - v)
+                                                      : -30 * (1 - v)),
+                                              child: ch));
+                                    },
+                                    child: child),
+                            child: _AccentPhrase(phrases[phrase],
+                                accentStyle,
+                                key: ValueKey(phrase))))),
+              ]));
+        });
+  }
+}
+
+class _AccentPhrase extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  const _AccentPhrase(this.text, this.style, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final tw = _textWidth(context, text, style);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(text, maxLines: 1, softWrap: false, style: style),
+      TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 620),
+          curve: Curves.easeOutCubic,
+          builder: (_, t, __) => CustomPaint(
+              size: Size(tw, 9), painter: _UnderlinePainter(t))),
+    ]);
+  }
+}
+
+// "Today's reading" card: springs in, title letters pop one by one,
+// the moon spins in and sways, numbers roll up, labels track in.
+class TodayCard extends StatefulWidget {
+  const TodayCard({super.key});
+  @override
+  State<TodayCard> createState() => _TodayCardState();
+}
+
+class _TodayCardState extends State<TodayCard>
+    with TickerProviderStateMixin {
+  late final AnimationController c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1750));
+  late final AnimationController sway = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 2400));
+  bool get reduced => WidgetsBinding
+      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    if (reduced) {
+      c.value = 1;
+    } else {
+      c.forward();
+      sway.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    sway.dispose();
+    super.dispose();
+  }
+
+  double _seg(double begin, double end, [Curve curve = Curves.easeOutCubic]) =>
+      Interval(begin.clamp(0.0, 1.0), end.clamp(0.0, 1.0), curve: curve)
+          .transform(c.value);
+
+  Widget _stat(int value, String label, double start) {
+    final roll = _seg(start, start + .34);
+    final shown = (value * roll).round();
+    return Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('$shown',
+          style: const TextStyle(
+              fontSize: 27, fontWeight: FontWeight.w800, color: cream)),
+      const SizedBox(height: 2),
+      Opacity(
+          opacity: roll.clamp(0.0, 1.0),
+          child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                  fontSize: 10.5,
+                  letterSpacing: 3.2 - 1.8 * roll,
+                      fontWeight: FontWeight.w700,
+                      color: orange)))),
+    ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = Store.list('bookmarks').length;
+    final notes = Store.list('notes').length;
+    final hls = Store.list('highlights').length;
+    const title = "Today's reading";
+    return AnimatedBuilder(
+        animation: Listenable.merge([c, sway]),
+        builder: (_, __) {
+          final cardT = _seg(.42, .82, springSoft);
+          final moonT = _seg(.55, .9, spring);
+          return Opacity(
+              opacity: cardT.clamp(0.0, 1.0),
+              child: Transform.translate(
+                  offset: Offset(0, 42 * (1 - cardT)),
+                  child: Transform.scale(
+                      scale: .95 + .05 * cardT,
+                      child: Container(
+                          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                          decoration: BoxDecoration(
+                              color: espresso,
+                              borderRadius: BorderRadius.circular(26),
+                              boxShadow: [
+                                BoxShadow(
+                                    color: espresso.withValues(alpha: .22),
+                                    blurRadius: 30,
+                                    offset: const Offset(0, 14))
+                              ]),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(children: [
+                                  Transform.rotate(
+                                      angle: -1.5 * (1 - moonT) +
+                                          (reduced
+                                              ? 0
+                                              : math.sin(sway.value *
+                                                      math.pi *
+                                                      2) *
+                                                  .14),
+                                      child: Transform.scale(
+                                          scale: moonT.clamp(0.0, 1.2),
+                                          child: const Icon(
+                                              Icons.nightlight_round,
+                                              color: orange,
+                                              size: 21))),
+                                  const SizedBox(width: 9),
+                                  // letters pop in one by one
+                                  Expanded(child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                    for (int i = 0; i < title.length; i++)
+                                      Builder(builder: (_) {
+                                        final lt = _seg(
+                                            .56 + i * .018,
+                                            .56 + i * .018 + .16,
+                                            spring);
+                                        return Opacity(
+                                            opacity: lt.clamp(0.0, 1.0),
+                                            child: Transform.translate(
+                                                offset:
+                                                    Offset(0, 9 * (1 - lt)),
+                                                child: Transform.scale(
+                                                    scale: .4 + .6 * lt,
+                                                    child: Text(title[i],
+                                                        style: const TextStyle(
+                                                            fontSize: 17,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: cream)))));
+                                      })
+                                          ]))),
+                                  Container(
+                                      width: 9,
+                                      height: 9,
+                                      decoration: const BoxDecoration(
+                                          color: orange,
+                                          shape: BoxShape.circle)),
+                                ]),
+                                const SizedBox(height: 16),
+                                Row(children: [
+                                  _stat(saved, 'SAVED', .62),
+                                  _stat(hls, 'HIGHLIGHTS', .68),
+                                  _stat(notes, 'NOTES', .74),
+                                ]),
+                              ])))));
+        });
+  }
+}
+
+// Paste card: the hint types itself with a blinking caret until the
+// field has text or focus; the Read button jelly-pops in and
+// squashes under the finger.
+class PasteCard extends StatefulWidget {
+  final TextEditingController ctrl;
+  final bool loading;
+  final VoidCallback onPaste;
+  final VoidCallback onRead;
+  const PasteCard(
+      {super.key,
+      required this.ctrl,
+      required this.loading,
+      required this.onPaste,
+      required this.onRead});
+  @override
+  State<PasteCard> createState() => _PasteCardState();
+}
+
+class _PasteCardState extends State<PasteCard>
+    with SingleTickerProviderStateMixin {
+  static const hint = 'https://medium.com/...';
+  final focus = FocusNode();
+  Timer? typer;
+  int chars = 0;
+  int hold = 0;
+  late final AnimationController caret = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 530));
+  bool get reduced => WidgetsBinding
+      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    focus.addListener(_refresh);
+    widget.ctrl.addListener(_refresh);
+    if (reduced) {
+      chars = hint.length;
+      caret.value = 1;
+    } else {
+      caret.repeat(reverse: true);
+      typer = Timer.periodic(const Duration(milliseconds: 95), (_) {
+        if (!mounted) return;
+        setState(() {
+          if (chars < hint.length) {
+            chars++;
+          } else if (hold < 16) {
+            hold++;
+          } else {
+            chars = 0;
+            hold = 0;
+          }
+        });
+      });
+    }
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    typer?.cancel();
+    caret.dispose();
+    focus.removeListener(_refresh);
+    widget.ctrl.removeListener(_refresh);
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showHint = widget.ctrl.text.isEmpty && !focus.hasFocus;
+    return Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+            color: paper,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                  color: espresso.withValues(alpha: .10),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12))
+            ],
+            border: Border.all(color: espresso.withValues(alpha: .12))),
+        child: Column(children: [
+          Stack(children: [
+            TextField(
+                controller: widget.ctrl,
+                focusNode: focus,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                    hintText: '',
+                    prefixIcon: Icon(Icons.link, color: orange),
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(vertical: 14)),
+                onSubmitted: (_) => widget.onRead()),
+            if (showHint)
+              Positioned(
+                  left: 48,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                      child: Row(children: [
+                    Text(hint.substring(0, chars),
+                        style: TextStyle(
+                            fontSize: 16,
+                            color: muted.withValues(alpha: .75))),
+                    AnimatedBuilder(
+                        animation: caret,
+                        builder: (_, __) => Opacity(
+                            opacity: caret.value < .5 ? 0 : 1,
+                            child: Container(
+                                width: 2,
+                                height: 19,
+                                margin: const EdgeInsets.only(left: 1),
+                                color: orange))),
+                  ]))),
+          ]),
+          Row(children: [
+            Flexible(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                        onPressed: widget.onPaste,
+                        icon: const Icon(Icons.content_paste,
+                            size: 18, color: espresso),
+                        label: const Text('Paste link',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(color: espresso))))),
+            const Spacer(),
+            _JellyReadButton(loading: widget.loading, onTap: widget.onRead),
+          ]),
+        ]));
+  }
+}
+
+class _JellyReadButton extends StatefulWidget {
+  final bool loading;
+  final VoidCallback onTap;
+  const _JellyReadButton({required this.loading, required this.onTap});
+  @override
+  State<_JellyReadButton> createState() => _JellyReadButtonState();
+}
+
+class _JellyReadButtonState extends State<_JellyReadButton>
+    with SingleTickerProviderStateMixin {
+  bool down = false;
+  late final AnimationController pop = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1900));
+  @override
+  void initState() {
+    super.initState();
+    if (WidgetsBinding
+        .instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      pop.value = 1;
+    } else {
+      pop.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    pop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final popT = Interval(.68, 1, curve: Curves.elasticOut)
+        .transform(pop.value);
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.loading
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                widget.onTap();
+              },
+        onTapDown: (_) => setState(() => down = true),
+        onTapUp: (_) => setState(() => down = false),
+        onTapCancel: () => setState(() => down = false),
+        child: AnimatedBuilder(
+            animation: pop,
+            builder: (_, child) => Transform.scale(
+                scale: .55 + .45 * popT, child: child),
+            child: AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                curve: spring,
+                transformAlignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..scaleByDouble(
+                      down ? 1.07 : 1.0, down ? .88 : 1.0, 1, 1),
+                child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 26, vertical: 14),
+                    decoration: BoxDecoration(
+                        color: orange,
+                        borderRadius: BorderRadius.circular(999)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (widget.loading)
+                        const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: cream))
+                      else
+                        const Icon(Icons.arrow_forward,
+                            size: 18, color: cream),
+                      const SizedBox(width: 8),
+                      Text(widget.loading ? 'Opening…' : 'Read',
+                          style: const TextStyle(
+                              color: cream,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16)),
+                    ])))));
+  }
+}
 class Press extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -500,15 +1086,18 @@ class _MorphTabBar extends StatelessWidget{
       (Icons.bookmark_border,Icons.bookmark,'Saved'),
       (Icons.sticky_note_2_outlined,Icons.sticky_note_2,'Notes'),
       (Icons.tune_outlined,Icons.tune,'Settings')];
-    return SafeArea(top:false,child:Container(height:72,margin:const EdgeInsets.fromLTRB(16,0,16,12),
+    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:72,margin:const EdgeInsets.fromLTRB(16,0,16,12),
       decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
         border:Border.all(color:espresso.withValues(alpha:.08)),
         boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
       child:LayoutBuilder(builder:(_,box){
         final w=box.maxWidth/4;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:swipeCurve,left:tab*w+6,top:8,width:w-12,height:56,
-            child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
+          AnimatedPositioned(duration:const Duration(milliseconds:380),curve:swipeCurve,left:tab*w+6,top:8,width:w-12,height:56,
+            child:TweenAnimationBuilder<double>(key:ValueKey(tab),tween:Tween(begin:1.32,end:1),
+              duration:const Duration(milliseconds:460),curve:spring,
+              builder:(_,sx,child)=>Transform(transform:Matrix4.identity()..scaleByDouble(sx,2-sx>1.12?1.12:2-sx,1,1),alignment:Alignment.center,child:child),
+              child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999))))),
           Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
               AnimatedScale(scale:tab==i?1.18:1,duration:dStd,curve:spring,
@@ -519,7 +1108,7 @@ class _MorphTabBar extends StatelessWidget{
                 style:TextStyle(fontSize:11,fontWeight:tab==i?FontWeight.w800:FontWeight.w600,color:tab==i?espresso:muted),
                 child:Text(items[i].$3)),
             ]))))]),
-        ]);})));
+        ]);}))));
   }
 }
 
@@ -627,34 +1216,6 @@ class _OnboardingState extends State<OnboardingPage>{
           Icon(step==total-1?Icons.menu_book:Icons.arrow_forward,color:cream,size:18)]))),
     ])),
   ])))));
-}
-
-class _StatsStrip extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final saved = Store.list('bookmarks').length;
-    final notes = Store.list('notes').length;
-    final hls = Store.list('highlights').length;
-    return StaggerIn(index: 2, child: Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      decoration: BoxDecoration(color: espresso,
-          borderRadius: BorderRadius.circular(22)),
-      child: Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$saved', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: cream)),
-            const Text('SAVED', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: orange)),
-          ])),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$hls', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: cream)),
-            const Text('HIGHLIGHTS', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: orange)),
-          ])),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$notes', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: cream)),
-            const Text('NOTES', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: orange)),
-          ])),
-        ]),
-    ));
-  }
 }
 
 class HomePage extends StatefulWidget {
@@ -775,78 +1336,20 @@ class _HomeState extends State<HomePage> {
 
   Widget _home() {
     final h = Store.list('history');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 4, bottom: 32), children: [
-      const GreetingHero(),
-      Padding(padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 34, bottom: 32), children: [
+      Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const StaggerIn(index:1, child: Text('Read any Medium\narticle, wall-free.',
-          style: TextStyle(
-              fontSize: 34,
-              height: 1.1,
-              letterSpacing: -.8,
-              fontWeight: FontWeight.w800,
-              color: espresso))),
-      const SizedBox(height: 12),
-      const Text(
-          'Paste a link. Read the whole story. No paywall, no clutter — just the words.',
-          style: TextStyle(fontSize: 16, height: 1.6, color: muted)),
+      const MotionTitle(),
+      const SizedBox(height: 16),
+      const _RiseIn(delayMs: 980, child: Text(
+          'Paste a link. Read the whole story — just the words.',
+          style: TextStyle(fontSize: 16, height: 1.6, color: muted))),
       const SizedBox(height: 22),
-      _StatsStrip(),
+      const TodayCard(),
       const SizedBox(height: 22),
-      Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-            color: paper,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [BoxShadow(color: espresso.withValues(alpha: .10),
-                blurRadius: 28, offset: const Offset(0, 12))],
-            border: Border.all(color: espresso.withValues(alpha: .12))),
-        child: Column(children: [
-          TextField(
-            controller: ctrl,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-                hintText: 'https://medium.com/...',
-                prefixIcon: Icon(Icons.link, color: orange),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 14)),
-            onSubmitted: (_) => read(),
-          ),
-          Row(children: [
-            TextButton.icon(
-                onPressed: paste,
-                icon: const Icon(Icons.content_paste, size: 18, color: espresso),
-                label: const Text('Paste link',
-                    style: TextStyle(color: espresso))),
-            const Spacer(),
-            Press(
-              onTap: loading ? null : read,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
-                decoration: BoxDecoration(
-                    color: orange, borderRadius: BorderRadius.circular(999)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (loading)
-                    const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: cream))
-                  else
-                    const Icon(Icons.arrow_forward, size: 18, color: cream),
-                  const SizedBox(width: 8),
-                  Text(loading ? 'Opening…' : 'Read',
-                      style: const TextStyle(
-                          color: cream,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16)),
-                ]),
-              ),
-            ),
-          ]),
-        ]),
-      ),
+      _RiseIn(delayMs: 1180,
+          child: PasteCard(ctrl: ctrl, loading: loading,
+              onPaste: paste, onRead: read)),
       if (loading) ...[
         const SizedBox(height: 18),
         const ShimmerBox(h: 84), const ShimmerBox(h: 64),
