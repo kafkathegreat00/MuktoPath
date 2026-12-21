@@ -3,10 +3,20 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'cute_font.dart';
 import 'extract.dart';
 import 'samples.dart';
 
-void main() => runApp(const MuktoPathApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Cute rounded face for the home greeting, loaded before first frame
+  // so it never flashes in a fallback font.
+  final loader = FontLoader('Baloo2')
+    ..addFont(Future.value(
+        ByteData.sublistView(base64Decode(baloo2Base64))));
+  await loader.load();
+  runApp(const MuktoPathApp());
+}
 
 const cream = Color(0xFFF6F1E7);
 const paper = Color(0xFFFBF7EE);
@@ -362,31 +372,43 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(_) => false;
 }
 
-// Home hero logo: English "MuktoPath" in a tall condensed face,
-// full screen width, a quarter of the screen height.
-class TallWordmark extends StatelessWidget {
-  const TallWordmark({super.key});
+// Home hero: no logo, no seal — just "Greetings / Salman" in the cute
+// rounded Baloo 2 face, starting right under the status bar, full
+// screen width, a quarter of the screen height.
+class GreetingHero extends StatelessWidget {
+  const GreetingHero({super.key});
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    Widget line(String text, Color color) => Expanded(
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              child: Text(text,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: 'Baloo2',
+                    fontSize: 200,
+                    height: 1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -2,
+                    color: color,
+                  )),
+            ),
+          ),
+        );
     return SizedBox(
       width: size.width,
       height: size.height * 0.25,
-      child: const FittedBox(
-        fit: BoxFit.fill,
-        child: Text.rich(
-          TextSpan(children: [
-            TextSpan(text: 'Mukto', style: TextStyle(color: espresso)),
-            TextSpan(text: 'Path', style: TextStyle(color: orange)),
-          ]),
-          maxLines: 1,
-          style: TextStyle(
-            fontFamily: 'sans-serif-condensed',
-            fontSize: 120,
-            height: 1,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1,
-          ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            line('Greetings', espresso),
+            line('Salman', orange),
+          ],
         ),
       ),
     );
@@ -613,26 +635,11 @@ class _StatsStrip extends StatelessWidget {
     final saved = Store.list('bookmarks').length;
     final notes = Store.list('notes').length;
     final hls = Store.list('highlights').length;
-    final name = (Store.p.getString('name') ?? '').trim();
-    final hour = DateTime.now().hour;
-    final greet = hour >= 22 || hour < 5 ? 'Night reading'
-        : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     return StaggerIn(index: 2, child: Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(color: espresso,
           borderRadius: BorderRadius.circular(22)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.nightlight_round, color: orange, size: 16),
-          const SizedBox(width: 8),
-          Text(name.isEmpty ? greet : '$greet, $name',
-              style: const TextStyle(color: cream, fontWeight: FontWeight.w700, fontSize: 14)),
-          const Spacer(),
-          Container(width: 7, height: 7, decoration: const BoxDecoration(
-              color: orange, shape: BoxShape.circle)),
-        ]),
-        const SizedBox(height: 16),
-        Row(children: [
+      child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('$saved', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: cream)),
             const Text('SAVED', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: orange)),
@@ -646,7 +653,6 @@ class _StatsStrip extends StatelessWidget {
             const Text('NOTES', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.w700, color: orange)),
           ])),
         ]),
-      ]),
     ));
   }
 }
@@ -769,18 +775,8 @@ class _HomeState extends State<HomePage> {
 
   Widget _home() {
     final h = Store.list('history');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 20, bottom: 32), children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Row(children: [
-        const LogoMark(size: 38),
-        const Spacer(),
-        Transform.rotate(angle: -.06, child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(color: espresso, borderRadius: BorderRadius.circular(999)),
-          child: const Text('WALL-FREE ✦ NO ACCOUNT', style: TextStyle(
-              color: cream, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.6)))),
-      ])),
-      const SizedBox(height: 14),
-      const TallWordmark(),
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 4, bottom: 32), children: [
+      const GreetingHero(),
       Padding(padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const StaggerIn(index:1, child: Text('Read any Medium\narticle, wall-free.',
@@ -1757,7 +1753,7 @@ showSuccess(context, 'All reading data cleared');
       const Row(children: [
         LogoMark(size: 36),
         SizedBox(width: 12),
-        Text('মুক্তপাঠ MuktoPath v2.3\nRead freely, every time.',
+        Text('মুক্তপাঠ MuktoPath v2.4\nRead freely, every time.',
             style: TextStyle(color: muted, height: 1.5)),
       ]),
     ]);
