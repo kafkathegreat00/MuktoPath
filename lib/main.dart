@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -786,7 +787,7 @@ class _PressState extends State<Press> {
 // ---- animate-ui style animated icons (style recreated in Flutter) ----
 // Line icons that animate on select/tap: book opens, bookmark fills and
 // drops, note lines draw in, gear rotates, marker sweeps, list staggers.
-enum AnimIconKind { book, bookmark, note, gear, highlight, list, text, compass, search, sliders, refresh, close, back }
+enum AnimIconKind { book, bookmark, note, gear, highlight, list, text, discover, search, sliders, refresh, close, back }
 
 class AnimIcon extends StatelessWidget {
   final AnimIconKind kind;
@@ -839,39 +840,58 @@ class _AnimIconPainter extends CustomPainter {
     final p = pose.clamp(-.2, 1.2);
     final pc = p.clamp(0.0, 1.0);
     switch (kind) {
-      case AnimIconKind.compass:
-        // Fine ring, cardinal ticks, two-tone needle that swings
-        // to north-east and settles when active.
-        c.drawCircle(const Offset(12, 12), 9, stroke);
-        for (int i = 0; i < 4; i++) {
-          final a = i * math.pi / 2 - math.pi / 2;
-          c.drawLine(
-              Offset(12 + 7.4 * math.cos(a), 12 + 7.4 * math.sin(a)),
-              Offset(12 + 8.6 * math.cos(a), 12 + 8.6 * math.sin(a)),
-              thin);
+      case AnimIconKind.discover:
+        // Story stack: two feed cards fanned apart, front card
+        // carrying an image dot and headline lines. Active fans
+        // wider and the front card fills in — same 1.8 stroke,
+        // round joins and soft fill as the rest of the set.
+        final fan = .10 + .16 * pc; // radians of fan
+        // Back card, rotated left.
+        c.save();
+        c.translate(12, 12);
+        c.rotate(-fan);
+        c.translate(-12, -12);
+        final back = RRect.fromRectAndRadius(
+            const Rect.fromLTWH(5.4, 4.2, 13.2, 15.6),
+            const Radius.circular(3.4));
+        c.drawRRect(back, soft(.05 + .07 * pc));
+        c.drawRRect(back, stroke);
+        c.restore();
+        // Front card, rotated right, lifted when active.
+        c.save();
+        c.translate(12, 12 - 1.1 * pc);
+        c.rotate(fan * .72);
+        c.translate(-12, -12);
+        final front = RRect.fromRectAndRadius(
+            const Rect.fromLTWH(5.4, 4.2, 13.2, 15.6),
+            const Radius.circular(3.4));
+        c.drawRRect(front, Paint()..color = paper);
+        c.drawRRect(front, soft(.10 + .22 * pc));
+        c.drawRRect(front, stroke);
+        // Image dot + headline lines inside the front card.
+        c.drawCircle(const Offset(9.3, 8.6), 1.9, soft(.35 + .65 * pc));
+        c.drawCircle(const Offset(9.3, 8.6), 1.9, thin);
+        final lp = Paint()
+          ..color = color.withValues(alpha: .65)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round;
+        c.drawLine(const Offset(8.2, 13.4), const Offset(15.8, 13.4), lp);
+        c.drawLine(const Offset(8.2, 16.6),
+            Offset(8.2 + 5.2 * (.45 + .55 * pc), 16.6), lp);
+        c.restore();
+        // Spark at the top-right corner, grows in when active.
+        if (pc > .05) {
+          final r = 2.5 * pc;
+          final spark = Path()
+            ..moveTo(19.6, 2.8 - r * .4)
+            ..quadraticBezierTo(19.6, 4.6, 19.6 + r, 4.6)
+            ..quadraticBezierTo(19.6, 4.6, 19.6, 4.6 + r)
+            ..quadraticBezierTo(19.6, 4.6, 19.6 - r, 4.6)
+            ..quadraticBezierTo(19.6, 4.6, 19.6, 4.6 - r)
+            ..close();
+          c.drawPath(spark, soft(.25 + .75 * pc));
         }
-        final ang = -math.pi / 2 + p * math.pi / 2.8;
-        final dir = Offset(math.cos(ang), math.sin(ang));
-        final side = Offset(-dir.dy, dir.dx);
-        final tip = Offset(12, 12) + dir * 6.4;
-        final tail = Offset(12, 12) - dir * 6.4;
-        final north = Path()
-          ..moveTo(tip.dx, tip.dy)
-          ..lineTo(12 + side.dx * 2.5, 12 + side.dy * 2.5)
-          ..lineTo(12 - side.dx * 2.5, 12 - side.dy * 2.5)
-          ..close();
-        final south = Path()
-          ..moveTo(tail.dx, tail.dy)
-          ..lineTo(12 + side.dx * 2.5, 12 + side.dy * 2.5)
-          ..lineTo(12 - side.dx * 2.5, 12 - side.dy * 2.5)
-          ..close();
-        c.drawPath(south, soft(.16 + .2 * pc));
-        c.drawPath(north, soft(.45 + .55 * pc));
-        c.drawPath(north, thin);
-        c.drawPath(south, thin);
-        c.drawCircle(const Offset(12, 12), 1.7, fill);
-        c.drawCircle(const Offset(12, 12), .8,
-            Paint()..color = Colors.white.withValues(alpha: .9));
       case AnimIconKind.bookmark:
         // Rounded-shoulder ribbon; fills and drops in when saved.
         final drop = (1 - p) * -1.8;
@@ -1291,32 +1311,95 @@ class _CornerPainter extends CustomPainter {
 }
 
 
+/// iOS liquid-glass pill nav (demo approved): one static backdrop
+/// blur layer, translucent frosted fill, specular rim highlight.
+/// Performance on the Helio 150: exactly one BackdropFilter, the
+/// blur itself never animates, and the active pill moves by
+/// transform only — no layout animation, no extra blur layers.
 class _MorphTabBar extends StatelessWidget{
   final int tab; final ValueChanged<int> onTap;
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
-    const items=[(AnimIconKind.compass,'Discover'),
+    const items=[(AnimIconKind.discover,'Discover'),
       (AnimIconKind.search,'Search'),
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
     // Icon-only pill: no labels under the icons, just the glyphs.
     final navH = 78 * uiScale;
-    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:navH,margin:const EdgeInsets.fromLTRB(14,0,14,14),
-      decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
-        border:Border.all(color:espresso.withValues(alpha:.08)),
-        boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
-      child:LayoutBuilder(builder:(_,box){
-        final w=box.maxWidth/items.length;
-        return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:navH-16,
-            child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
-          Row(children:[for(int i=0;i<items.length;i++) Expanded(child:Press(onTap:()=>onTap(i),
-            child:Semantics(label:items[i].$2,button:true,selected:tab==i,
-              child:SizedBox(height:navH,width:double.infinity,child:Center(
-                child:AnimIcon(items[i].$1,active:tab==i,
-                    color:tab==i?orange:muted,size:32*uiScale))))))]),
-        ]);}))));
+    final dark = cream.computeLuminance() < .25;
+    final rim = Colors.white.withValues(alpha: dark ? .22 : .65);
+    return _RiseIn(delayMs:2300,child:SafeArea(top:false,child:Container(
+      height:navH,margin:const EdgeInsets.fromLTRB(14,0,14,14),
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),
+        boxShadow:[BoxShadow(color:espresso.withValues(alpha:.14),
+          blurRadius:28,offset:const Offset(0,10))]),
+      child:RepaintBoundary(child:ClipRRect(
+        borderRadius:BorderRadius.circular(999),
+        child:BackdropFilter(
+          // The single blur layer. Static sigma, never animated.
+          filter:ui.ImageFilter.blur(sigmaX:16,sigmaY:16),
+          child:Container(
+            decoration:BoxDecoration(
+              borderRadius:BorderRadius.circular(999),
+              gradient:LinearGradient(
+                begin:Alignment.topCenter,end:Alignment.bottomCenter,
+                colors:[
+                  paper.withValues(alpha:dark ? .42:.58),
+                  paper.withValues(alpha:dark ? .30:.40),
+                ]),
+              border:Border.all(color:rim,width:1),
+            ),
+            child:LayoutBuilder(builder:(_,box){
+              final w=box.maxWidth/items.length;
+              return Stack(children:[
+                // Specular highlight along the top rim.
+                Positioned(left:18,right:18,top:1,height:navH*.42,
+                  child:IgnorePointer(child:DecoratedBox(
+                    decoration:BoxDecoration(
+                      borderRadius:BorderRadius.circular(999),
+                      gradient:LinearGradient(
+                        begin:Alignment.topCenter,
+                        end:Alignment.bottomCenter,
+                        colors:[
+                          Colors.white.withValues(alpha:dark ? .14:.38),
+                          Colors.white.withValues(alpha:0),
+                        ]))))),
+                // Active glass pill: transform-only slide.
+                TweenAnimationBuilder<double>(
+                  tween:Tween(end:tab*w+6),
+                  duration:const Duration(milliseconds:340),
+                  curve:Curves.easeOutCubic,
+                  builder:(_,x,child)=>Transform.translate(
+                    offset:Offset(x,8),child:child),
+                  child:Container(width:w-12,height:navH-16,
+                    decoration:BoxDecoration(
+                      borderRadius:BorderRadius.circular(999),
+                      gradient:LinearGradient(
+                        begin:Alignment.topCenter,
+                        end:Alignment.bottomCenter,
+                        colors:[
+                          orange.withValues(alpha:.26),
+                          orange.withValues(alpha:.15),
+                        ]),
+                      border:Border.all(
+                        color:Colors.white.withValues(alpha:dark ? .28:.55),
+                        width:1),
+                      boxShadow:[BoxShadow(
+                        color:orange.withValues(alpha:.18),
+                        blurRadius:14,offset:const Offset(0,4))],
+                    ))),
+                Row(children:[for(int i=0;i<items.length;i++)
+                  Expanded(child:Press(onTap:()=>onTap(i),
+                    child:Semantics(label:items[i].$2,button:true,
+                      selected:tab==i,
+                      child:SizedBox(height:navH,width:double.infinity,
+                        child:Center(child:AnimIcon(items[i].$1,
+                          active:tab==i,
+                          color:tab==i?orange:muted,
+                          size:32*uiScale))))))]),
+              ]);}),
+          )))))));
   }
 }
 
@@ -1506,6 +1589,9 @@ class _HomeState extends State<HomePage> {
           left: 0, right: 0, bottom: 0,
           child: _MorphTabBar(tab: tab, onTap: goTab),
         ),
+        // Opening splash sits above everything, pill nav included,
+        // so the nav is never visible while it plays.
+        const Positioned.fill(child: _OpeningReveal()),
       ])),
     );
   }
@@ -1527,11 +1613,11 @@ class _HomeState extends State<HomePage> {
       if (a != null) break;
     }
     if (a == null) {
-      showSuccess(context, 'Article khultesi…');
+      showSuccess(context, 'Opening article…');
       try {
         a = await fetchArticle(url);
       } catch (_) {
-        if (mounted) showSuccess(context, 'Article ta khula gelo na');
+        if (mounted) showSuccess(context, 'Could not open that article');
         return;
       }
     }
@@ -2153,7 +2239,7 @@ class _DiscoverState extends State<DiscoverPage> {
             ? e.toString().replaceFirst('Exception: ', '')
             : null;
       });
-      if (items.isNotEmpty) showSuccess(context, 'Feed refresh holo na');
+      if (items.isNotEmpty) showSuccess(context, 'Feed could not refresh');
     }
   }
 
@@ -2181,11 +2267,11 @@ class _DiscoverState extends State<DiscoverPage> {
     final label = rawLabel.trim();
     final slug = slugifyInterest(label);
     if (slug.length < 2) {
-      return (false, 'Interest er nam ta likho age');
+      return (false, 'Type an interest name first');
     }
     if (allInterests.any((i) => i.$2 == slug)) {
       if (!selected.contains(slug)) toggleInterest(slug);
-      return (true, '${labelOf(slug)} already ache, select kore dilam');
+      return (true, '${labelOf(slug)} is already here — selected it for you');
     }
     try {
       // Validate against Medium first so a made-up tag does not leave
@@ -2199,9 +2285,9 @@ class _DiscoverState extends State<DiscoverPage> {
       _saveCustom();
       _saveInterests();
       refresh();
-      return (true, '$label add hoise');
+      return (true, '$label added');
     } catch (_) {
-      return (false, 'Medium e "$label" name e tag pelam na');
+      return (false, 'No Medium tag found for "$label"');
     }
   }
 
@@ -2253,7 +2339,7 @@ class _DiscoverState extends State<DiscoverPage> {
   Future<void> saveItem(FeedItem item) async {
     if (savingUrl != null) return;
     if (isSaved(item)) {
-      showSuccess(context, 'Already Saved e ache');
+      showSuccess(context, 'Already in Saved');
       return;
     }
     setState(() => savingUrl = item.url);
@@ -2276,7 +2362,7 @@ class _DiscoverState extends State<DiscoverPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => savingUrl = null);
-      showSuccess(context, 'Save holo na, abar try koro');
+      showSuccess(context, 'Could not save. Try again.');
     }
   }
 
@@ -2341,7 +2427,7 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      MotionTitle(delayMs: 520),
+                      MotionTitle(delayMs: 2180),
                     ]),
               ),
             ),
@@ -2429,8 +2515,8 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(children: [
-                    EmptyState(Icons.explore_outlined, 'Feed khali',
-                        'Tune feed theke interest select korlei ekhane Medium er golpo ashbe.'),
+                    EmptyState(Icons.explore_outlined, 'Your feed is empty',
+                        'Pick interests in Tune feed and Medium stories will show up here.'),
                     const SizedBox(height: 14),
                     Press(
                       onTap: openTune,
@@ -2463,7 +2549,7 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: EmptyState(
-                      Icons.wifi_off_outlined, 'Feed ashe nai', error!),
+                      Icons.wifi_off_outlined, 'Feed did not load', error!),
                 ),
               )
             else if (feed.isEmpty)
@@ -2471,8 +2557,8 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: EmptyState(Icons.explore_outlined,
-                      'Ekhane kichu nai',
-                      'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.'),
+                      'Nothing here yet',
+                      'No stories for this interest right now. Try another topic.'),
                 ),
               )
             else
@@ -2504,15 +2590,18 @@ class _DiscoverState extends State<DiscoverPage> {
           ],
         ),
       ),
-      // Minimal app opening animation over the homepage, once.
-      const Positioned.fill(child: _OpeningReveal()),
     ]);
   }
 }
 
-/// App opening, minimal: a small circle with "Path" in it grows
-/// in, holds a beat, then expands past the screen edges and the
-/// app is simply there. ~1.1s, no other decoration.
+/// App opening (demo approved): opaque splash above everything,
+/// floating nav included. A big orange circle opens a little left
+/// of centre while "Path" types itself letter by letter in small
+/// Comfortaa at the exact middle of the screen, caret blinking.
+/// Then the circle shrinks to a ball and hops across P-a-t-h, each
+/// letter dipping and flashing orange as it lands; on the last
+/// letter the ball expands and the screen opens into the homepage
+/// motion. Reduced motion skips straight to the app.
 class _OpeningReveal extends StatefulWidget {
   const _OpeningReveal();
   @override
@@ -2521,8 +2610,14 @@ class _OpeningReveal extends StatefulWidget {
 
 class _OpeningRevealState extends State<_OpeningReveal>
     with SingleTickerProviderStateMixin {
+  static const _letters = ['P', 'a', 't', 'h'];
+  static const _wordStyle = TextStyle(
+      fontFamily: 'Comfortaa',
+      fontSize: 42,
+      height: 1.1,
+      fontWeight: FontWeight.w700);
   late final AnimationController c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1150));
+      vsync: this, duration: const Duration(milliseconds: 2450));
   bool done = false;
   bool get reduced => WidgetsBinding
       .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
@@ -2550,47 +2645,163 @@ class _OpeningRevealState extends State<_OpeningReveal>
 
   double _seg(double begin, double end,
           [Curve curve = Curves.easeOutCubic]) =>
-      Interval(begin, end, curve: curve).transform(c.value);
+      Interval(begin, end, curve: curve).transform(c.value.clamp(0.0, 1.0));
+
+  double _measure(String text) {
+    final tp = TextPainter(
+        text: TextSpan(text: text, style: _wordStyle),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    return tp.width;
+  }
 
   @override
   Widget build(BuildContext context) {
     if (done) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
-    // Circle must cover the whole screen at the end of the expand.
-    final cover = (size.longestSide * 1.45).clamp(600.0, 2400.0);
-    return IgnorePointer(
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    // Word geometry: "Path" centred exactly, letters measured so the
+    // ball lands on each one for real, whatever the font metrics.
+    final widths = [for (final l in _letters) _measure(l)];
+    final wordW = widths.fold(0.0, (a, b) => a + b);
+    final wordLeft = cx - wordW / 2;
+    final letterCx = <double>[];
+    var acc = wordLeft;
+    for (final w in widths) {
+      letterCx.add(acc + w / 2);
+      acc += w;
+    }
+    const wordH = 42 * 1.1;
+    final wordTop = cy - wordH / 2;
+    // Big circle sits a little left of the word.
+    const bigD = 56.0;
+    final bigCx = wordLeft - 18 - bigD / 2;
+    final cover = size.longestSide * 1.6;
+
+    return AbsorbPointer(
       child: AnimatedBuilder(
         animation: c,
         builder: (_, __) {
-          // 1) small circle grows in, 2) holds, 3) expands away.
-          final grow = _seg(0, .38, const Cubic(.22, 1.2, .36, 1));
-          final expand = _seg(.62, 1, const Cubic(.76, 0, .24, 1));
-          final d = 84 * grow + (cover - 84) * expand * expand;
-          final fade = 1 - _seg(.86, 1);
+          final t = c.value;
+          // 1) Circle opens.
+          final open = _seg(0, .16, const Cubic(.22, 1.35, .36, 1));
+          // 2) Letters type in, one by one.
+          final typed = [
+            for (var i = 0; i < 4; i++)
+              _seg(.15 + i * .07, .21 + i * .07)
+          ];
+          final typedCount =
+              typed.where((v) => v > 0).length.clamp(0, 4);
+          // Caret blinks while typing, gone before the hops.
+          final caretOn = t > .13 &&
+              t < .5 &&
+              ((t * 2450) ~/ 260).isEven;
+          // 3) Circle shrinks to a ball and moves over the P.
+          final shrink = _seg(.5, .58, Curves.easeInOutCubic);
+          // 4) Hops across the letters, .58 -> .9 (4 hops).
+          final hopSpan = ((t - .58) / .32).clamp(0.0, 1.0);
+          final hopFloat = hopSpan * 4;
+          final hopIndex = hopFloat.floor().clamp(0, 3);
+          final hopT = (hopFloat - hopIndex).clamp(0.0, 1.0);
+          final fromX = hopIndex == 0
+              ? letterCx[0]
+              : letterCx[hopIndex - 1];
+          final toX = letterCx[hopIndex];
+          final hopX = t < .58
+              ? letterCx[0]
+              : fromX + (toX - fromX) * Curves.easeInOut.transform(hopT);
+          final arc = t < .58 ? 0.0 : math.sin(hopT * math.pi) * 34;
+          // Landing dip/flash per letter, right after the ball lands.
+          double dip(int i) {
+            final land = .58 + (i + 1) * .08;
+            final d = (t - land) / .05;
+            if (d < 0 || d > 1) return 0;
+            return math.sin(d * math.pi);
+          }
+
+          // 5) On the last letter the ball expands and opens.
+          final expand = _seg(.9, 1, const Cubic(.76, 0, .24, 1));
+          final fade = 1 - _seg(.95, 1);
+
+          final ballD = 16.0;
+          final d = t < .5
+              ? bigD * open.clamp(0.0, 1.15)
+              : (bigD + (ballD - bigD) * shrink) +
+                  (cover - ballD) * expand * expand;
+          final ballCx = t < .5
+              ? bigCx
+              : bigCx + (hopX - bigCx) * shrink;
+          final restY = wordTop - ballD / 2 + 2;
+          final ballCy = t < .5
+              ? cy
+              : cy + (restY - cy) * shrink - arc * shrink;
+          // Squash a touch on each landing.
+          final squash = t >= .58 && t < .9
+              ? 1 - .22 * math.pow(1 - hopT, 6).toDouble()
+              : 1.0;
+
           return Opacity(
             opacity: fade.clamp(0.0, 1.0),
             child: Container(
               color: cream,
-              child: Center(
-                child: Container(
-                  width: d,
-                  height: d,
-                  decoration: BoxDecoration(
-                      color: espresso, shape: BoxShape.circle),
-                  child: Center(
-                    child: Opacity(
-                      opacity: (grow * (1 - expand * 2.2))
-                          .clamp(0.0, 1.0),
-                      child: Text('Path',
-                          style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.2,
-                              color: cream)),
-                    ),
+              child: Stack(children: [
+                // The word, exact middle, typed letter by letter.
+                Positioned(
+                  left: wordLeft,
+                  top: wordTop,
+                  child: Opacity(
+                    opacity: (1 - expand * 1.6).clamp(0.0, 1.0),
+                    child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < 4; i++)
+                            SizedBox(
+                              width: widths[i],
+                              child: Opacity(
+                                opacity: typed[i].clamp(0.0, 1.0),
+                                child: Transform.translate(
+                                  offset: Offset(
+                                      0,
+                                      6 * (1 - typed[i]) +
+                                          4 * dip(i)),
+                                  child: Text(_letters[i],
+                                      style: _wordStyle.copyWith(
+                                          color: Color.lerp(espresso,
+                                              orange, dip(i)))),
+                                ),
+                              ),
+                            ),
+                        ]),
                   ),
                 ),
-              ),
+                // Typing caret after the last typed letter.
+                if (caretOn)
+                  Positioned(
+                    left: wordLeft +
+                        widths.take(typedCount).fold(0.0, (a, b) => a + b) +
+                        3,
+                    top: wordTop + 7,
+                    child: Container(
+                        width: 3,
+                        height: 32,
+                        decoration: BoxDecoration(
+                            color: orange,
+                            borderRadius: BorderRadius.circular(2))),
+                  ),
+                // Circle, then ball, then the expanding open.
+                Positioned(
+                  left: ballCx - d / 2,
+                  top: ballCy - d * squash / 2,
+                  child: Container(
+                    width: d,
+                    height: d * squash,
+                    decoration: BoxDecoration(
+                        color: orange, shape: BoxShape.circle),
+                  ),
+                ),
+              ]),
             ),
           );
         },
@@ -2622,12 +2833,12 @@ class _SearchState extends State<SearchPage> {
   int _lastLen = 0;
 
   static const _examples = [
-    'kivabe taka income korbo',
+    'how to earn money online',
     'how to stop procrastinating',
     'flutter state management',
-    'mon kharap lagle ki korbo',
+    'what to do when you feel low',
     'best books for beginners',
-    'ghum valo hobar upay',
+    'how to sleep better',
   ];
 
   List<String> get recent =>
@@ -2679,7 +2890,7 @@ class _SearchState extends State<SearchPage> {
   Future<void> runSearch(String raw) async {
     final q = raw.trim();
     if (q.length < 2) {
-      showSuccess(context, 'Search er kotha ta likho age');
+      showSuccess(context, 'Type what you are looking for first');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -2708,14 +2919,14 @@ class _SearchState extends State<SearchPage> {
         searching = false;
         results = found;
         error = found.isEmpty
-            ? '"$q" diye kichu pelam na. Onno vabe likhe try koro.'
+            ? 'Nothing found for "$q". Try saying it another way.'
             : null;
       });
     } catch (_) {
       if (!mounted || query != q) return;
       setState(() {
         searching = false;
-        error = 'Search holo na. Internet check kore abar try koro.';
+        error = 'Search failed. Check your connection and try again.';
       });
     }
   }
@@ -2744,7 +2955,7 @@ class _SearchState extends State<SearchPage> {
   Future<void> saveItem(FeedItem item) async {
     if (savingUrl != null) return;
     if (isSaved(item)) {
-      showSuccess(context, 'Already Saved e ache');
+      showSuccess(context, 'Already in Saved');
       return;
     }
     setState(() => savingUrl = item.url);
@@ -2767,13 +2978,13 @@ class _SearchState extends State<SearchPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => savingUrl = null);
-      showSuccess(context, 'Save holo na, abar try koro');
+      showSuccess(context, 'Could not save. Try again.');
     }
   }
 
   String _intentLabel(String? intent) => switch (intent) {
-        'how-to' => 'kivabe korba',
-        'why' => 'keno hoy',
+        'how-to' => 'how-to',
+        'why' => 'why it happens',
         'list' => 'best list',
         'beginner' => 'beginner guide',
         'tips' => 'tips & tricks',
@@ -2831,8 +3042,8 @@ class _SearchState extends State<SearchPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     PageHead('SMART SEARCH', 'Search',
-                        'Plain kothay likho, ami bujhe topic khuje dibo. '
-                        'Medium link paste korleo reader e khulbe.'),
+                        'Ask in plain words and Path will find the topic. '
+                        'Paste a Medium link and it opens in the reader.'),
                     const SizedBox(height: 20),
                     Container(
                       height: 58,
@@ -2905,7 +3116,7 @@ class _SearchState extends State<SearchPage> {
                         spacing: 8, runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text('Bujhlam:',
+                          Text('Understood:',
                               style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
@@ -2967,9 +3178,9 @@ class _SearchState extends State<SearchPage> {
                             _suggestionChip(r, recentChip: true),
                         ]),
                         const SizedBox(height: 24),
-                        SectionHead('02', 'Try kore dekho'),
+                        SectionHead('02', 'Try one of these'),
                       ] else
-                        SectionHead('01', 'Try kore dekho'),
+                        SectionHead('01', 'Try one of these'),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final e in _examples) _suggestionChip(e),
                       ]),
@@ -2977,7 +3188,7 @@ class _SearchState extends State<SearchPage> {
                       SectionHead(
                           '01',
                           searching
-                              ? 'Khujtesi…'
+                              ? 'Searching…'
                               : 'Results for "$query"'),
                   ]),
             ),
@@ -2994,7 +3205,7 @@ class _SearchState extends State<SearchPage> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: EmptyState(
-                    Icons.search_off_outlined, 'Kichu pelam na', error!),
+                    Icons.search_off_outlined, 'Nothing found', error!),
               ),
             )
           else if (results.isNotEmpty)
@@ -3149,7 +3360,7 @@ class _InterestTuneState extends State<InterestTunePage> {
               ]),
               const SizedBox(height: 14),
               Text(
-                  'Je topic gula select korba, Discover feed e Medium theke oi topic er golpoi ashbe.',
+                  'The topics you pick shape your Discover feed — Medium stories on those topics will show up there.',
                   style: TextStyle(color: muted, height: 1.55, fontSize: 14.5)),
               const SizedBox(height: 28),
               SectionHead('01', 'Your interests'),
@@ -3167,7 +3378,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                           : null),
               ]),
               const SizedBox(height: 30),
-              SectionHead('02', 'Nijer interest'),
+              SectionHead('02', 'Your own interest'),
               Row(children: [
                 Expanded(
                   child: Container(
@@ -3182,7 +3393,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _add(),
                       decoration: InputDecoration(
-                        hintText: 'Nijer interest add koro…',
+                        hintText: 'Add your own interest…',
                         hintStyle: TextStyle(color: muted, fontSize: 14),
                         border: InputBorder.none,
                         isDense: true,
@@ -3218,7 +3429,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                 ),
               ]),
               const SizedBox(height: 8),
-              Text('Custom interest Medium er tag onujayi feed anbe.',
+              Text('A custom interest pulls stories from its Medium tag.',
                   style: TextStyle(color: muted, fontSize: 12.5)),
               const SizedBox(height: 34),
               Press(
@@ -3229,7 +3440,7 @@ class _InterestTuneState extends State<InterestTunePage> {
                       color: espresso,
                       borderRadius: BorderRadius.circular(999)),
                   child: Center(
-                    child: Text('Done — feed dekho',
+                    child: Text('Done — see your feed',
                         style: TextStyle(
                             color: cream,
                             fontWeight: FontWeight.w800,

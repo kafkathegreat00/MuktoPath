@@ -782,7 +782,7 @@ Future<List<FeedItem>> fetchDiscoverFeed(
   }
   if (merged.isEmpty) {
     throw Exception(
-        'Feed load holo na. Internet check kore abar try koro.');
+        'Feed did not load. Check your connection and try again.');
   }
   if (seed != null) {
     return rankDiscoverFeed(merged,

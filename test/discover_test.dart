@@ -219,14 +219,30 @@ void main() {
     ));
     await t.pump();
     expect(find.text('Search or paste a Medium link'), findsOneWidget);
-    expect(find.text('kivabe taka income korbo'), findsOneWidget);
+    expect(find.text('how to earn money online'), findsOneWidget);
     // Tapping an example understands it (network is mocked in tests,
     // so results may be empty, but the understood chips must show).
-    await t.tap(find.text('kivabe taka income korbo'));
+    await t.tap(find.text('how to earn money online'));
     await t.pump();
-    expect(find.text('Bujhlam:'), findsOneWidget);
+    expect(find.text('Understood:'), findsOneWidget);
     expect(find.text('Money'), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Opening splash types Path then opens over nav', (t) async {
+    Store.p = Prefs({'interests': ['flutter']});
+    t.view.physicalSize = const Size(360, 760);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const MaterialApp(home: HomePage()));
+    await t.pump(const Duration(milliseconds: 700));
+    // Letters typed at the middle, splash still covering the nav.
+    expect(find.text('P'), findsOneWidget);
+    expect(find.text('h'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 2100));
+    await t.pump();
+    expect(find.text('P'), findsNothing);
     expect(t.takeException(), isNull);
   });
 }
