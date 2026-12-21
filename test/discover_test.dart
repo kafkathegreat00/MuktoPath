@@ -89,4 +89,51 @@ void main() {
     expect(find.text('Add'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  test('rankDiscoverFeed: unseen/new first, seen rotate below', () {
+    FeedItem item(String id, int hoursAgo) => FeedItem(
+          title: id,
+          url: 'https://medium.com/@a/$id',
+          interest: 'Flutter',
+          interestSlug: 'flutter',
+          publishedAt: DateTime.now().subtract(Duration(hours: hoursAgo)),
+        );
+    final items = [item('old-seen', 5), item('new-unseen', 1),
+      item('mid-seen', 3), item('older-unseen', 9)];
+    final ranked = rankDiscoverFeed(items,
+        seenUrls: {'https://medium.com/@a/old-seen',
+          'https://medium.com/@a/mid-seen'},
+        seed: 42,
+        previousTopUrl: 'https://medium.com/@a/old-seen');
+    // Unseen first, newest among them on top; seen sink below.
+    expect(ranked[0].url, endsWith('new-unseen'));
+    expect(ranked[1].url, endsWith('older-unseen'));
+    expect(ranked.sublist(2).map((e) => e.url).toSet(),
+        {'https://medium.com/@a/old-seen', 'https://medium.com/@a/mid-seen'});
+  });
+
+  test('rankDiscoverFeed: refresh rotates top when all seen', () {
+    final items = [
+      for (var i = 0; i < 8; i++)
+        FeedItem(
+          title: 's$i',
+          url: 'https://medium.com/@a/s$i',
+          interest: 'Flutter',
+          interestSlug: 'flutter',
+          publishedAt: DateTime.now().subtract(Duration(hours: i)),
+        ),
+    ];
+    final seen = items.map((e) => e.url).toSet();
+    final tops = <String>{};
+    for (var seed = 1; seed <= 6; seed++) {
+      final ranked = rankDiscoverFeed(items,
+          seenUrls: seen,
+          seed: seed * 7919,
+          previousTopUrl: items.first.url);
+      expect(ranked.first.url, isNot(items.first.url));
+      expect(ranked.length, items.length);
+      tops.add(ranked.first.url);
+    }
+    expect(tops.length, greaterThan(1));
+  });
 }

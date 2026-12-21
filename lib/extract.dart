@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as hp;
 import 'package:html/dom.dart' as dom;
@@ -579,7 +580,18 @@ List<FeedItem> parseTagFeed(String xml, String interest, String slug) {
 }
 
 Future<List<FeedItem>> fetchTagFeed(String interest, String slug) async {
-  final body = await _fetch('https://medium.com/feed/tag/$slug', secs: 15);
+  // Cache-bust every fetch: a refresh must hit Medium for the newest
+  // stories, not a cached RSS copy (CDN or on-device HTTP cache).
+  final bust = DateTime.now().microsecondsSinceEpoch;
+  final body = await _fetch(
+    'https://medium.com/feed/tag/$slug?_=$bust',
+    headers: const {
+      ..._browser,
+      'Cache-Control': 'no-cache, no-store',
+      'Pragma': 'no-cache',
+    },
+    secs: 15,
+  );
   final items = parseTagFeed(body, interest, slug);
   if (items.isEmpty) {
     throw Exception('No stories found for "$interest"');
@@ -587,11 +599,66 @@ Future<List<FeedItem>> fetchTagFeed(String interest, String slug) async {
   return items;
 }
 
-/// Merge several interest tag feeds into one de-duplicated, newest-first feed.
+/// Order a merged feed for one refresh: stories the user has not seen
+/// yet come first (newest first, so fresh articles surface), stories
+/// already shown/read sink below in a seeded shuffle (slight recency
+/// bias) so every refresh rotates different content to the top instead
+/// of repeating the same list. The previous top story never stays on
+/// top when anything else can take its place.
+List<FeedItem> rankDiscoverFeed(
+  List<FeedItem> items, {
+  Set<String> seenUrls = const {},
+  required int seed,
+  String? previousTopUrl,
+}) {
+  int byNewest(FeedItem a, FeedItem b) {
+    final da = a.publishedAt, db = b.publishedAt;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  }
+
+  final unseen = items.where((i) => !seenUrls.contains(i.url)).toList()
+    ..sort(byNewest);
+  final seen = items.where((i) => seenUrls.contains(i.url)).toList();
+  final rnd = math.Random(seed);
+  final keys = {for (final i in seen) i.url: rnd.nextDouble()};
+  double score(FeedItem i) {
+    final ageDays = i.publishedAt == null
+        ? 30.0
+        : (DateTime.now().difference(i.publishedAt!).inHours / 24)
+            .clamp(0, 30)
+            .toDouble();
+    return keys[i.url]! + ageDays * 0.015;
+  }
+
+  seen.sort((a, b) => score(a).compareTo(score(b)));
+  final out = [...unseen, ...seen];
+  if (out.length > 1 &&
+      previousTopUrl != null &&
+      out.first.url == previousTopUrl) {
+    final idx = out.indexWhere((i) => i.url != previousTopUrl);
+    if (idx > 0) {
+      final top = out[0];
+      out[0] = out[idx];
+      out[idx] = top;
+    }
+  }
+  return out;
+}
+
+/// Merge several interest tag feeds into one de-duplicated feed.
 /// One broken tag does not kill the whole feed; it only fails when every
-/// selected interest fails.
+/// selected interest fails. With a [seed] the feed is ranked for a
+/// refresh (unseen/new first, seen rotated below); without one it is
+/// plain newest-first.
 Future<List<FeedItem>> fetchDiscoverFeed(
-    List<({String label, String slug})> interests) async {
+  List<({String label, String slug})> interests, {
+  Set<String> seenUrls = const {},
+  int? seed,
+  String? previousTopUrl,
+}) async {
   final results = await Future.wait(interests.map((i) async {
     try {
       return await fetchTagFeed(i.label, i.slug);
@@ -609,6 +676,10 @@ Future<List<FeedItem>> fetchDiscoverFeed(
   if (merged.isEmpty) {
     throw Exception(
         'Feed load holo na. Internet check kore abar try koro.');
+  }
+  if (seed != null) {
+    return rankDiscoverFeed(merged,
+        seenUrls: seenUrls, seed: seed, previousTopUrl: previousTopUrl);
   }
   merged.sort((a, b) {
     final da = a.publishedAt, db = b.publishedAt;

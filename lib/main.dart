@@ -723,383 +723,6 @@ class _AccentPhrase extends StatelessWidget {
   }
 }
 
-// "Today's reading" card: springs in, title letters pop one by one,
-// the moon spins in and sways, numbers roll up, labels track in.
-class TodayCard extends StatefulWidget {
-  const TodayCard({super.key});
-  @override
-  State<TodayCard> createState() => _TodayCardState();
-}
-
-class _TodayCardState extends State<TodayCard>
-    with TickerProviderStateMixin {
-  late final AnimationController c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1750));
-  late final AnimationController sway = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 2400));
-  bool get reduced => WidgetsBinding
-      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
-
-  @override
-  void initState() {
-    super.initState();
-    if (reduced) {
-      c.value = 1;
-    } else {
-      c.forward();
-      sway.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    c.dispose();
-    sway.dispose();
-    super.dispose();
-  }
-
-  double _seg(double begin, double end, [Curve curve = Curves.easeOutCubic]) =>
-      Interval(begin.clamp(0.0, 1.0), end.clamp(0.0, 1.0), curve: curve)
-          .transform(c.value);
-
-  Widget _stat(int value, String label, double start) {
-    final roll = _seg(start, start + .34);
-    final shown = (value * roll).round();
-    return Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('$shown',
-          style: const TextStyle(
-              fontSize: 27, fontWeight: FontWeight.w800, color: cream)),
-      const SizedBox(height: 2),
-      Opacity(
-          opacity: roll.clamp(0.0, 1.0),
-          child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(label,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(
-                  fontSize: 10.5,
-                  letterSpacing: 3.2 - 1.8 * roll,
-                      fontWeight: FontWeight.w700,
-                      color: orange)))),
-    ]));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final saved = Store.list('bookmarks').length;
-    final notes = Store.list('notes').length;
-    final hls = Store.list('highlights').length;
-    const title = "Today's reading";
-    return AnimatedBuilder(
-        animation: Listenable.merge([c, sway]),
-        builder: (_, __) {
-          final cardT = _seg(.42, .82, springSoft);
-          final moonT = _seg(.55, .9, spring);
-          return Opacity(
-              opacity: cardT.clamp(0.0, 1.0),
-              child: Transform.translate(
-                  offset: Offset(0, 42 * (1 - cardT)),
-                  child: Transform.scale(
-                      scale: .95 + .05 * cardT,
-                      child: Container(
-                          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-                          decoration: BoxDecoration(
-                              color: espresso,
-                              borderRadius: BorderRadius.circular(26),
-                              boxShadow: [
-                                BoxShadow(
-                                    color: espresso.withValues(alpha: .22),
-                                    blurRadius: 30,
-                                    offset: const Offset(0, 14))
-                              ]),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(children: [
-                                  Transform.rotate(
-                                      angle: -1.5 * (1 - moonT) +
-                                          (reduced
-                                              ? 0
-                                              : math.sin(sway.value *
-                                                      math.pi *
-                                                      2) *
-                                                  .14),
-                                      child: Transform.scale(
-                                          scale: moonT.clamp(0.0, 1.2),
-                                          child: Icon(
-                                              Icons.nightlight_round,
-                                              color: orange,
-                                              size: 21))),
-                                  const SizedBox(width: 9),
-                                  // letters pop in one by one
-                                  Expanded(child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                    for (int i = 0; i < title.length; i++)
-                                      Builder(builder: (_) {
-                                        final lt = _seg(
-                                            .56 + i * .018,
-                                            .56 + i * .018 + .16,
-                                            spring);
-                                        return Opacity(
-                                            opacity: lt.clamp(0.0, 1.0),
-                                            child: Transform.translate(
-                                                offset:
-                                                    Offset(0, 9 * (1 - lt)),
-                                                child: Transform.scale(
-                                                    scale: .4 + .6 * lt,
-                                                    child: Text(title[i],
-                                                        style: const TextStyle(
-                                                            fontSize: 17,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            color: cream)))));
-                                      })
-                                          ]))),
-                                  Container(
-                                      width: 9,
-                                      height: 9,
-                                      decoration: BoxDecoration(
-                                          color: orange,
-                                          shape: BoxShape.circle)),
-                                ]),
-                                const SizedBox(height: 16),
-                                Row(children: [
-                                  _stat(saved, 'SAVED', .62),
-                                  _stat(hls, 'HIGHLIGHTS', .68),
-                                  _stat(notes, 'NOTES', .74),
-                                ]),
-                              ])))));
-        });
-  }
-}
-
-// Paste card: the hint types itself with a blinking caret until the
-// field has text or focus; the Read button jelly-pops in and
-// squashes under the finger.
-class PasteCard extends StatefulWidget {
-  final TextEditingController ctrl;
-  final bool loading;
-  final VoidCallback onPaste;
-  final VoidCallback onRead;
-  const PasteCard(
-      {super.key,
-      required this.ctrl,
-      required this.loading,
-      required this.onPaste,
-      required this.onRead});
-  @override
-  State<PasteCard> createState() => _PasteCardState();
-}
-
-class _PasteCardState extends State<PasteCard>
-    with SingleTickerProviderStateMixin {
-  static const hint = 'https://medium.com/...';
-  final focus = FocusNode();
-  Timer? typer;
-  int chars = 0;
-  int hold = 0;
-  late final AnimationController caret = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 530));
-  bool get reduced => WidgetsBinding
-      .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
-
-  @override
-  void initState() {
-    super.initState();
-    focus.addListener(_refresh);
-    widget.ctrl.addListener(_refresh);
-    if (reduced) {
-      chars = hint.length;
-      caret.value = 1;
-    } else {
-      caret.repeat(reverse: true);
-      typer = Timer.periodic(const Duration(milliseconds: 95), (_) {
-        if (!mounted) return;
-        setState(() {
-          if (chars < hint.length) {
-            chars++;
-          } else if (hold < 16) {
-            hold++;
-          } else {
-            chars = 0;
-            hold = 0;
-          }
-        });
-      });
-    }
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    typer?.cancel();
-    caret.dispose();
-    focus.removeListener(_refresh);
-    widget.ctrl.removeListener(_refresh);
-    focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final showHint = widget.ctrl.text.isEmpty && !focus.hasFocus;
-    return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-            color: paper,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: [
-              BoxShadow(
-                  color: espresso.withValues(alpha: .10),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12))
-            ],
-            border: Border.all(color: espresso.withValues(alpha: .12))),
-        child: Column(children: [
-          Stack(children: [
-            TextField(
-                controller: widget.ctrl,
-                focusNode: focus,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                    hintText: '',
-                    prefixIcon: Icon(Icons.link, color: orange),
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(vertical: 14)),
-                onSubmitted: (_) => widget.onRead()),
-            if (showHint)
-              Positioned(
-                  left: 48,
-                  top: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                      child: Row(children: [
-                    Text(hint.substring(0, chars),
-                        style: TextStyle(
-                            fontSize: 16,
-                            color: muted.withValues(alpha: .75))),
-                    AnimatedBuilder(
-                        animation: caret,
-                        builder: (_, __) => Opacity(
-                            opacity: caret.value < .5 ? 0 : 1,
-                            child: Container(
-                                width: 2,
-                                height: 19,
-                                margin: const EdgeInsets.only(left: 1),
-                                color: orange))),
-                  ]))),
-          ]),
-          Row(children: [
-            Flexible(
-                child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                        onPressed: widget.onPaste,
-                        icon: const Icon(Icons.content_paste,
-                            size: 18, color: espresso),
-                        label: const Text('Paste link',
-                            maxLines: 1,
-                            softWrap: false,
-                            style: TextStyle(color: espresso))))),
-            const Spacer(),
-            _JellyReadButton(loading: widget.loading, onTap: widget.onRead),
-          ]),
-        ]));
-  }
-}
-
-class _JellyReadButton extends StatefulWidget {
-  final bool loading;
-  final VoidCallback onTap;
-  const _JellyReadButton({required this.loading, required this.onTap});
-  @override
-  State<_JellyReadButton> createState() => _JellyReadButtonState();
-}
-
-class _JellyReadButtonState extends State<_JellyReadButton>
-    with SingleTickerProviderStateMixin {
-  bool down = false;
-  late final AnimationController pop = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1900));
-  @override
-  void initState() {
-    super.initState();
-    if (WidgetsBinding
-        .instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
-      pop.value = 1;
-    } else {
-      pop.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    pop.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final popT = Interval(.68, 1, curve: Curves.elasticOut)
-        .transform(pop.value);
-    return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.loading
-            ? null
-            : () {
-                HapticFeedback.selectionClick();
-                widget.onTap();
-              },
-        onTapDown: (_) => setState(() => down = true),
-        onTapUp: (_) => setState(() => down = false),
-        onTapCancel: () => setState(() => down = false),
-        child: AnimatedBuilder(
-            animation: pop,
-            builder: (_, child) => Transform.scale(
-                scale: .55 + .45 * popT, child: child),
-            child: AnimatedContainer(
-                duration: const Duration(milliseconds: 260),
-                curve: spring,
-                transformAlignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..scaleByDouble(
-                      down ? 1.07 : 1.0, down ? .88 : 1.0, 1, 1),
-                child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 26, vertical: 14),
-                    decoration: BoxDecoration(
-                        color: orange,
-                        borderRadius: BorderRadius.circular(999)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (widget.loading)
-                        const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: cream))
-                      else
-                        const Icon(Icons.arrow_forward,
-                            size: 18, color: cream),
-                      const SizedBox(width: 8),
-                      Text(widget.loading ? 'Opening…' : 'Read',
-                          style: const TextStyle(
-                              color: cream,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16)),
-                    ])))));
-  }
-}
 class Press extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -1541,25 +1164,24 @@ class _MorphTabBar extends StatelessWidget{
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
     const items=[(AnimIconKind.compass,'Discover'),
-      (AnimIconKind.book,'Read'),
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
     // Icon-only pill: no labels under the icons, just the glyphs.
-    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:64,margin:const EdgeInsets.fromLTRB(16,0,16,12),
+    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:78,margin:const EdgeInsets.fromLTRB(14,0,14,14),
       decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
         border:Border.all(color:espresso.withValues(alpha:.08)),
         boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
       child:LayoutBuilder(builder:(_,box){
-        final w=box.maxWidth/5;
+        final w=box.maxWidth/items.length;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:7,width:w-12,height:50,
+          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:62,
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
-          Row(children:[for(int i=0;i<5;i++) Expanded(child:Press(onTap:()=>onTap(i),
+          Row(children:[for(int i=0;i<items.length;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:Semantics(label:items[i].$2,button:true,selected:tab==i,
-              child:SizedBox(height:64,width:double.infinity,child:Center(
+              child:SizedBox(height:78,width:double.infinity,child:Center(
                 child:AnimIcon(items[i].$1,active:tab==i,
-                    color:tab==i?orange:muted,size:26))))))]),
+                    color:tab==i?orange:muted,size:32))))))]),
         ]);}))));
   }
 }
@@ -1624,9 +1246,9 @@ class _OnboardingState extends State<OnboardingPage>{
       onPageChanged:(i)=>setState(()=>step=i),children:[
       pageWrap(0,Icons.menu_book,'Read wall-free.','Paste any Medium link. Path opens the whole story — no paywall, no clutter, just the words.',
         Text('Swipe to see how it works →',style:TextStyle(color:orange,fontWeight:FontWeight.w700))),
-      pageWrap(1,Icons.link,'Paste. Tap Read. Done.','Copy a link from Medium, come back, tap Paste link, then Read. That is the whole flow.',
+      pageWrap(1,Icons.link,'Search. Paste. Read.','Discover is home: search a topic, or paste a Medium link in the same bar and it opens straight in the reader.',
         Column(children:[checkRow(checked1,'I copied an article link',()=>setState(()=>checked1=!checked1)),
-          checkRow(checked2,'I know where Paste link is',()=>setState(()=>checked2=!checked2)),
+          checkRow(checked2,'I know where the search bar is',()=>setState(()=>checked2=!checked2)),
           checkRow(checked3,'Reading should be wall-free',()=>setState(()=>checked3=!checked3))])),
       pageWrap(2,Icons.tune,'Make it yours.','Your name and reading theme. You can change everything later in Settings and the reader.',
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1643,7 +1265,7 @@ class _OnboardingState extends State<OnboardingPage>{
                       width:themePick==['Light','Sepia','Dark'].indexOf(label)?3:1))),
                 const SizedBox(height:5),Text(label,style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ink))])))]),
         ])),
-      pageWrap(3,Icons.lock_outline,'One permission, honestly.','Path needs internet to fetch the article you paste. Clipboard is read only when you tap Paste link — never in the background. No account, no tracking, your library stays on this phone.',
+      pageWrap(3,Icons.lock_outline,'One permission, honestly.','Path needs internet to fetch the article you paste. Nothing is read in the background. No account, no tracking, your library stays on this phone.',
         checkRow(permCheck,'Internet for fetching articles',()=>setState(()=>permCheck=!permCheck))),
       pageWrap(4,Icons.check_circle,'You are ready.','Saved articles, notes, PDF export and reading themes are inside. Happy reading, wall-free.',
         const SuccessToast('Setup complete')),
@@ -1694,14 +1316,10 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomeState extends State<HomePage> {
-  final ctrl = TextEditingController();
-  bool loading = false;
-  String route = '';
-  String? error;
   int tab = 0;
   final pageCtrl = PageController();
   bool _programmatic = false;
-  @override void dispose(){ctrl.dispose();pageCtrl.dispose();super.dispose();}
+  @override void dispose(){pageCtrl.dispose();super.dispose();}
   void goTab(int i) {
     if (i == tab) return;
     HapticFeedback.selectionClick();
@@ -1728,55 +1346,15 @@ class _HomeState extends State<HomePage> {
     setState(() {});
   }
 
-  Future<void> read() async {
-    var url = ctrl.text.trim();
-    if (url.isEmpty) return;
-    if (!url.contains('.')) {
-      setState(() => error = 'That does not look like a link. Paste the full article URL.');
-      HapticFeedback.heavyImpact();
-      return;
-    }
-    if (!url.startsWith('http')) url = 'https://$url';
-    setState(() {
-      loading = true;
-      error = null;
-      route = 'crawler';
-    });
-    try {
-      final a = await fetchArticle(url, onRoute: (r) {
-        if (mounted) setState(() => route = r);
-      });
-      if (!mounted) return;
-      setState(() => loading = false);
-      open(a);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          error = e.toString().replaceFirst('Exception: ', '');
-        });
-      }
-    }
-  }
-
-  Future<void> paste() async {
-    final d = await Clipboard.getData('text/plain');
-    final t = d?.text?.trim() ?? '';
-    if (t.isEmpty) {
-      if (mounted) showSuccess(context, 'Clipboard is empty');
-      return;
-    }
-    setState(() => ctrl.text = t);
-    if (t.contains('medium.com') || t.startsWith('http')) read();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final pages = [DiscoverPage(onOpen: open), _home(), _savedPage(), _notesPage(), const SettingsPage()];
+    final pages = [DiscoverPage(onOpen: open), _savedPage(), _notesPage(), const SettingsPage()];
     return Scaffold(
+      // No bottomNavigationBar: the pill floats over the content with a
+      // transparent surround, and pages scroll underneath it.
       body: CornerMarks(child: Stack(children: [
         const Positioned.fill(child: SwissBackdrop()),
-        SafeArea(child: PageView(
+        SafeArea(bottom: false, child: PageView(
           controller: pageCtrl,
           physics: const PageScrollPhysics(),
           onPageChanged: (i) {
@@ -1787,63 +1365,17 @@ class _HomeState extends State<HomePage> {
           },
           children: [for (final pg in pages) _KeepAlive(child: pg)],
         )),
+        Positioned(
+          left: 0, right: 0, bottom: 0,
+          child: _MorphTabBar(tab: tab, onTap: goTab),
+        ),
       ])),
-      bottomNavigationBar: _MorphTabBar(tab: tab, onTap: goTab),
     );
-  }
-
-  Widget _home() {
-    final h = Store.list('history');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 34, bottom: 32), children: [
-      Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const MotionTitle(),
-      const SizedBox(height: 16),
-      const _RiseIn(delayMs: 980, child: Text(
-          'Paste a link. Read the whole story — just the words.',
-          style: TextStyle(fontSize: 16, height: 1.6, color: muted))),
-      const SizedBox(height: 22),
-      const TodayCard(),
-      const SizedBox(height: 22),
-      _RiseIn(delayMs: 1180,
-          child: PasteCard(ctrl: ctrl, loading: loading,
-              onPaste: paste, onRead: read)),
-      if (loading) ...[
-        const SizedBox(height: 18),
-        const ShimmerBox(h: 84), const ShimmerBox(h: 64),
-        Text('Trying route: $route …', style: const TextStyle(color: muted, fontSize: 13)),
-      ],
-      if (error != null)
-        Padding(
-            padding: const EdgeInsets.only(top: 14),
-            child: Text(error!,
-                style: const TextStyle(color: Color(0xFFA8321F), height: 1.5))),
-      const SizedBox(height: 36),
-      if (h.isNotEmpty) ...[
-        SectionHead('01', 'Recent reads', trailing:
-          TextButton(
-              onPressed: () async {
-                await Store.setList('history', []);
-                setState(() {});
-              },
-              child: Text('Clear', style: TextStyle(color: orange)))),
-        const SizedBox(height: 2),
-        for (final e in h.take(10))
-          _ArticleRow(
-              title: e['title'] ?? '',
-              sub: e['author'] ?? '',
-              hero: e['heroImage'],
-              onTap: () => open(
-                  Article.fromJson(Map<String, dynamic>.from(e['article'])))),
-        const SizedBox(height: 28),
-      ],
-        ])),
-    ]);
   }
 
   Widget _savedPage() {
     final b = Store.list('bookmarks');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
       const PageHead('YOUR LIBRARY', 'Saved',
           'Bookmarked articles, kept on this phone.'),
       const SizedBox(height: 28),
@@ -1891,7 +1423,7 @@ class _HomeState extends State<HomePage> {
   Widget _notesPage() {
     final notes = Store.list('notes');
     final hls = Store.list('highlights');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
       const PageHead('YOUR MARGINS', 'Notes',
           'Highlights and notes from articles you read.'),
       const SizedBox(height: 28),
@@ -2087,6 +1619,7 @@ class _DiscoverState extends State<DiscoverPage> {
   String? searchError;
   bool openingLink = false;
   int _lastSearchLen = 0;
+  int _refreshCount = 0;
 
   List<(String, String)> get allInterests => [...builtinInterests, ...custom];
   String labelOf(String slug) => allInterests
@@ -2139,11 +1672,35 @@ class _DiscoverState extends State<DiscoverPage> {
     }
     setState(() { loading = true; error = null; });
     try {
-      final feed = await fetchDiscoverFeed(selectedRecords);
+      // Every refresh brings new content: fetchTagFeed cache-busts, and
+      // ranking puts unseen/new stories first while already-shown or
+      // read ones rotate below in a fresh shuffle.
+      final seenBefore = <String>{
+        ...(Store.p.getStringList('discoverSeen') ?? []),
+        for (final e in Store.list('history')) e['url'] as String? ?? '',
+      }..remove('');
+      final seed = DateTime.now().microsecondsSinceEpoch +
+          (++_refreshCount) * 1000003;
+      final feed = await fetchDiscoverFeed(
+        selectedRecords,
+        seenUrls: seenBefore,
+        seed: seed,
+        previousTopUrl: items.isEmpty ? null : items.first.url,
+      );
       if (!mounted) return;
       setState(() { items = feed; loading = false; });
       await Store.setList(
           'discoverCache', feed.take(60).map((e) => e.toJson()).toList());
+      // Remember what was shown so the next refresh rotates it down.
+      final shown = <String>[];
+      for (final url in [
+        ...feed.map((e) => e.url),
+        ...(Store.p.getStringList('discoverSeen') ?? []),
+      ]) {
+        if (!shown.contains(url)) shown.add(url);
+        if (shown.length >= 400) break;
+      }
+      await Store.p.setStringList('discoverSeen', shown);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -2698,13 +2255,6 @@ class _DiscoverState extends State<DiscoverPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const MotionTitle(delayMs: 620),
-                      const SizedBox(height: 14),
-                      const _RiseIn(
-                          delayMs: 1500,
-                          child: Text(
-                              'Search, or paste a link. Read the whole story — just the words.',
-                              style: TextStyle(
-                                  fontSize: 16, height: 1.6, color: muted))),
                     ]),
               ),
             ),
@@ -2837,7 +2387,7 @@ class _DiscoverState extends State<DiscoverPage> {
               ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 32),
+                padding: const EdgeInsets.only(top: 6, bottom: 136),
                 child: (!inSearch && loading && items.isNotEmpty)
                     ? Center(
                         child: SizedBox(
@@ -3978,7 +3528,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 136), children: [
       const PageHead('MAKE IT YOURS', 'Settings',
           'Your name, your look, your data.'),
       const SizedBox(height: 28),
@@ -4033,6 +3583,7 @@ class _SettingsState extends State<SettingsPage> {
           await Store.setList('notes', []);
           await Store.setList('highlights', []);
           await Store.setList('discoverCache', []);
+          await Store.p.setStringList('discoverSeen', []);
           if (mounted) {
             showSuccess(context, 'All reading data cleared');
           }
