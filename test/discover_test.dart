@@ -55,12 +55,18 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Discover'), findsOneWidget);
     expect(find.textContaining('very long Medium story'), findsOneWidget);
-    expect(find.text('Flutter'), findsWidgets);
-    // Open the interest picker and check custom add row exists.
-    await t.tap(find.text('Edit'));
-    await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('Add'), findsOneWidget);
+    expect(find.textContaining('FLUTTER'), findsWidgets);
+    // Feed first: no interest picker inline, search bar present.
+    expect(find.text('Technology'), findsNothing);
+    expect(find.text('Search Medium stories…'), findsOneWidget);
+    // Picker lives behind the Tune feed button on its own page.
+    await t.tap(find.text('Tune feed'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Tune your feed'), findsOneWidget);
     expect(find.text('Technology'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Add'), 200);
+    expect(find.text('Add'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

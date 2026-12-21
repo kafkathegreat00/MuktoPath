@@ -1534,24 +1534,21 @@ class _MorphTabBar extends StatelessWidget{
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
-    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:72,margin:const EdgeInsets.fromLTRB(16,0,16,12),
+    // Icon-only pill: no labels under the icons, just the glyphs.
+    return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:64,margin:const EdgeInsets.fromLTRB(16,0,16,12),
       decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
         border:Border.all(color:espresso.withValues(alpha:.08)),
         boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
       child:LayoutBuilder(builder:(_,box){
         final w=box.maxWidth/5;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:56,
+          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:7,width:w-12,height:50,
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<5;i++) Expanded(child:Press(onTap:()=>onTap(i),
-            child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-              AnimIcon(items[i].$1,active:tab==i,
-                  color:tab==i?orange:muted,size:24),
-              const SizedBox(height:3),
-              AnimatedDefaultTextStyle(duration:dStd,curve:easeOut,
-                style:TextStyle(fontSize:11,fontWeight:tab==i?FontWeight.w800:FontWeight.w600,color:tab==i?espresso:muted),
-                child:Text(items[i].$2)),
-            ]))))]),
+            child:Semantics(label:items[i].$2,button:true,selected:tab==i,
+              child:SizedBox(height:64,width:double.infinity,child:Center(
+                child:AnimIcon(items[i].$1,active:tab==i,
+                    color:tab==i?orange:muted,size:26))))))]),
         ]);}))));
   }
 }
@@ -2051,18 +2048,21 @@ class DiscoverPage extends StatefulWidget {
 }
 
 class _DiscoverState extends State<DiscoverPage> {
-  final customCtrl = TextEditingController();
+  final searchCtrl = TextEditingController();
   final selected = <String>{};
   final custom = <(String, String)>[]; // (label, slug)
   List<FeedItem> items = [];
   String? filterSlug; // null = All
   bool loading = true;
-  bool editOpen = false;
-  bool adding = false;
   String? error;
   String? openingUrl;
   String? savingUrl;
   Timer? _debounce;
+  // Search: query non-empty swaps the feed for search results.
+  String query = '';
+  List<FeedItem> searchResults = [];
+  bool searching = false;
+  String? searchError;
 
   List<(String, String)> get allInterests => [...builtinInterests, ...custom];
   String labelOf(String slug) => allInterests
@@ -2083,9 +2083,9 @@ class _DiscoverState extends State<DiscoverPage> {
     }
     final saved = Store.p.getStringList('interests');
     if (saved == null) {
-      // First time: start with a small set and open the picker.
+      // First time: start with a small set; the feed shows straight
+      // away. Interests are tuned from the separate Tune page.
       selected.addAll(['technology', 'artificial-intelligence', 'design']);
-      editOpen = true;
       _saveInterests();
     } else {
       selected.addAll(saved);
@@ -2098,7 +2098,7 @@ class _DiscoverState extends State<DiscoverPage> {
 
   @override
   void dispose() {
-    customCtrl.dispose();
+    searchCtrl.dispose();
     _debounce?.cancel();
     super.dispose();
   }
@@ -2151,39 +2151,32 @@ class _DiscoverState extends State<DiscoverPage> {
     _scheduleRefresh();
   }
 
-  Future<void> addCustom() async {
-    final label = customCtrl.text.trim();
+  /// Returns (ok, message) for the Tune page to toast.
+  Future<(bool, String)> addCustom(String rawLabel) async {
+    final label = rawLabel.trim();
     final slug = slugifyInterest(label);
     if (slug.length < 2) {
-      showSuccess(context, 'Interest er nam ta likho age');
-      return;
+      return (false, 'Interest er nam ta likho age');
     }
     if (allInterests.any((i) => i.$2 == slug)) {
       if (!selected.contains(slug)) toggleInterest(slug);
-      customCtrl.clear();
-      showSuccess(context, '${labelOf(slug)} already ache, select kore dilam');
-      return;
+      return (true, '${labelOf(slug)} already ache, select kore dilam');
     }
-    setState(() => adding = true);
     try {
       // Validate against Medium first so a made-up tag does not leave
       // the user staring at an empty feed.
       await fetchTagFeed(label, slug);
-      if (!mounted) return;
+      if (!mounted) return (false, '');
       setState(() {
         custom.add((label, slug));
         selected.add(slug);
-        adding = false;
       });
       _saveCustom();
       _saveInterests();
-      customCtrl.clear();
-      showSuccess(context, '$label add hoise');
       refresh();
+      return (true, '$label add hoise');
     } catch (_) {
-      if (!mounted) return;
-      setState(() => adding = false);
-      showSuccess(context, 'Medium e "$label" name e tag pelam na');
+      return (false, 'Medium e "$label" name e tag pelam na');
     }
   }
 
@@ -2197,6 +2190,85 @@ class _DiscoverState extends State<DiscoverPage> {
     _saveCustom();
     _saveInterests();
     _scheduleRefresh();
+  }
+
+  /// The algorithm/interest picker lives on its own page, opened
+  /// from the Tune button — never inline at the top of Discover.
+  void openTune() {
+    Navigator.push(context, springRoute(InterestTunePage(
+      selected: selected,
+      custom: custom,
+      onToggle: toggleInterest,
+      onAddCustom: addCustom,
+      onRemoveCustom: removeCustom,
+    ))).then((_) { if (mounted) setState(() {}); });
+  }
+
+  void clearSearch() => setState(() {
+        query = '';
+        searchCtrl.clear();
+        searchResults = [];
+        searchError = null;
+        searching = false;
+      });
+
+  /// Article search: Medium tag feeds for the query (full phrase,
+  /// then its words) merged with matches from the current feed.
+  Future<void> runSearch(String raw) async {
+    final q = raw.trim();
+    if (q.length < 2) {
+      showSuccess(context, 'Search er word ta likho age');
+      return;
+    }
+    setState(() {
+      query = q;
+      searching = true;
+      searchError = null;
+      searchResults = [];
+    });
+    final lower = q.toLowerCase();
+    final local = items.where((i) =>
+        i.title.toLowerCase().contains(lower) ||
+        (i.excerpt ?? '').toLowerCase().contains(lower) ||
+        (i.author ?? '').toLowerCase().contains(lower)).toList();
+    final slugs = <String>{slugifyInterest(q)};
+    for (final w in lower.split(RegExp(r'[^a-z0-9]+'))) {
+      if (w.length > 3) slugs.add(w);
+      if (slugs.length >= 3) break;
+    }
+    final fetched = await Future.wait(slugs.map((slug) async {
+      try {
+        return await fetchTagFeed(q, slug);
+      } catch (_) {
+        return <FeedItem>[];
+      }
+    }));
+    if (!mounted || query != q) return;
+    final seen = <String>{};
+    final merged = <FeedItem>[];
+    for (final list in [...fetched, local]) {
+      for (final item in list) {
+        if (seen.add(item.url)) merged.add(item);
+      }
+    }
+    // Title matches first, then newest.
+    merged.sort((a, b) {
+      final at = a.title.toLowerCase().contains(lower) ? 0 : 1;
+      final bt = b.title.toLowerCase().contains(lower) ? 0 : 1;
+      if (at != bt) return at - bt;
+      final da = a.publishedAt, db = b.publishedAt;
+      if (da == null && db == null) return 0;
+      if (da == null) return 1;
+      if (db == null) return -1;
+      return db.compareTo(da);
+    });
+    setState(() {
+      searching = false;
+      searchResults = merged;
+      searchError = merged.isEmpty
+          ? '"$q" diye kichu pelam na. Onno word ba topic try koro.'
+          : null;
+    });
   }
 
   Future<void> openItem(FeedItem item) async {
@@ -2300,213 +2372,191 @@ class _DiscoverState extends State<DiscoverPage> {
     );
   }
 
-  Widget _interestPicker() {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final (label, slug) in allInterests)
-          _chip(label, selected.contains(slug), () => toggleInterest(slug),
-              onRemove: custom.any((c) => c.$2 == slug)
-                  ? () => removeCustom(slug)
-                  : null),
-      ]),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-                color: paper,
-                borderRadius: BorderRadius.circular(999),
-                border:
-                    Border.all(color: espresso.withValues(alpha: .1))),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
-              controller: customCtrl,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => addCustom(),
-              decoration: const InputDecoration(
-                hintText: 'Nijer interest add koro…',
-                hintStyle: TextStyle(color: muted, fontSize: 14),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 13),
+  Widget _searchBar() {
+    return Row(children: [
+      Expanded(
+        child: Container(
+          height: 52,
+          decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: espresso.withValues(alpha: .1)),
+              boxShadow: [BoxShadow(
+                  color: espresso.withValues(alpha: .05),
+                  blurRadius: 14, offset: const Offset(0, 5))]),
+          padding: const EdgeInsets.only(left: 16, right: 6),
+          child: Row(children: [
+            Icon(Icons.search, size: 21, color: orange),
+            const SizedBox(width: 9),
+            Expanded(
+              child: TextField(
+                controller: searchCtrl,
+                textInputAction: TextInputAction.search,
+                onSubmitted: runSearch,
+                decoration: const InputDecoration(
+                  hintText: 'Search Medium stories…',
+                  hintStyle: TextStyle(color: muted, fontSize: 14.5),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+                style: const TextStyle(color: espresso, fontSize: 15),
               ),
-              style: const TextStyle(color: espresso, fontSize: 14.5),
             ),
-          ),
+            if (query.isNotEmpty || searchCtrl.text.isNotEmpty)
+              Press(
+                onTap: clearSearch,
+                child: const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(Icons.close, size: 19, color: muted),
+                ),
+              ),
+          ]),
         ),
-        const SizedBox(width: 10),
-        Press(
-          onTap: adding ? null : addCustom,
-          child: Container(
-            height: 46,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            decoration: BoxDecoration(
-                color: orange, borderRadius: BorderRadius.circular(999)),
-            child: Center(
-              child: adding
-                  ? const SizedBox(
-                      width: 18, height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.4, color: cream))
-                  : const Text('Add',
-                      style: TextStyle(
-                          color: cream,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14.5)),
-            ),
-          ),
+      ),
+      const SizedBox(width: 10),
+      // Separate button: opens the algorithm/interest page.
+      Press(
+        onTap: openTune,
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+              color: espresso, borderRadius: BorderRadius.circular(999)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.tune, size: 19, color: orange),
+            const SizedBox(width: 7),
+            const Text('Tune feed',
+                style: TextStyle(
+                    color: cream,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14)),
+          ]),
         ),
-      ]),
-      const SizedBox(height: 8),
-      const Text('Custom interest Medium er tag onujayi feed anbe.',
-          style: TextStyle(color: muted, fontSize: 12.5)),
+      ),
     ]);
   }
 
+  /// Full-screen-width editorial card: edge-to-edge image, kicker,
+  /// big title, excerpt, author row, hairline divider. No boxed
+  /// border/shadow — the cheap look Salman called out.
   Widget _feedCard(FeedItem item, int index) {
     final opening = openingUrl == item.url;
     final saving = savingUrl == item.url;
-    final hero = index == 0 && filterSlug == null;
-    final meta = [
-      if ((item.author ?? '').isNotEmpty) item.author!,
-      if (_when(item.publishedAt).isNotEmpty) _when(item.publishedAt),
-    ].join(' · ');
+    final when = _when(item.publishedAt);
+    final kicker = [
+      item.interest.toUpperCase(),
+      if (when.isNotEmpty) when.toUpperCase(),
+    ].join('  ·  ');
     return StaggerIn(
       index: index,
       child: Press(
         onTap: () => openItem(item),
         child: Container(
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-              color: paper,
-              borderRadius: BorderRadius.circular(22),
-              boxShadow: [BoxShadow(color: espresso.withValues(alpha: .05),
-                  blurRadius: 16, offset: const Offset(0, 6))],
-              border: Border.all(color: espresso.withValues(alpha: .08))),
+          width: double.infinity,
+          color: paper,
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (hero && item.image != null)
-              ClipRRect(
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(22)),
-                child: Image.network(item.image!,
-                    height: 190,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-              ),
+            if (item.image != null)
+              Image.network(item.image!,
+                  height: index == 0 ? 240 : 205,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Container(
-                            width: 26, height: 26,
-                            decoration: BoxDecoration(
-                                color: orange.withValues(alpha: .16),
-                                shape: BoxShape.circle),
-                            child: Center(
-                              child: Text(
-                                  (item.author?.isNotEmpty == true
-                                          ? item.author![0]
-                                          : 'M')
-                                      .toUpperCase(),
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: orange)),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(meta,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: muted,
-                                    fontWeight: FontWeight.w600)),
-                          ),
-                        ]),
-                        const SizedBox(height: 10),
-                        Text(item.title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: hero ? 22 : 18,
-                                height: 1.28,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.3,
-                                color: espresso)),
-                        if ((item.excerpt ?? '').isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(item.excerpt!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.5,
-                                  color: muted)),
-                        ],
-                        const SizedBox(height: 12),
-                        Row(children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                                color: orange.withValues(alpha: .14),
-                                borderRadius: BorderRadius.circular(999)),
-                            child: Text(item.interest,
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: orange)),
-                          ),
-                          const Spacer(),
-                          if (opening)
-                            SizedBox(
-                                width: 18, height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2.4, color: orange))
-                          else
-                            Press(
-                              onTap: () => saveItem(item),
-                              child: Padding(
-                                padding: const EdgeInsets.all(6),
-                                child: saving
-                                    ? SizedBox(
-                                        width: 18, height: 18,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2.4, color: orange))
-                                    : Icon(
-                                        isSaved(item)
-                                            ? Icons.bookmark
-                                            : Icons.bookmark_border,
-                                        size: 21,
-                                        color: isSaved(item)
-                                            ? orange
-                                            : muted),
-                              ),
-                            ),
-                        ]),
-                      ]),
-                ),
-                if (!hero && item.image != null) ...[
-                  const SizedBox(width: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.network(item.image!,
-                        width: 84, height: 84, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            const SizedBox(width: 84, height: 84)),
+                Row(children: [
+                  Container(width: 22, height: 2.5, color: orange),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(kicker,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11,
+                            letterSpacing: 2.2,
+                            fontWeight: FontWeight.w800,
+                            color: orange)),
                   ),
+                  if (opening)
+                    SizedBox(
+                        width: 18, height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2.4, color: orange)),
+                ]),
+                const SizedBox(height: 12),
+                Text(item.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: index == 0 ? 27 : 23,
+                        height: 1.22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -.5,
+                        color: espresso)),
+                if ((item.excerpt ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 9),
+                  Text(item.excerpt!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14.5, height: 1.55, color: muted)),
                 ],
+                const SizedBox(height: 16),
+                Row(children: [
+                  Container(
+                    width: 30, height: 30,
+                    decoration: const BoxDecoration(
+                        color: espresso, shape: BoxShape.circle),
+                    child: Center(
+                      child: Text(
+                          (item.author?.isNotEmpty == true
+                                  ? item.author![0]
+                                  : 'M')
+                              .toUpperCase(),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: orange)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                        (item.author ?? '').isNotEmpty
+                            ? item.author!
+                            : 'Medium writer',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            color: espresso,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  Press(
+                    onTap: () => saveItem(item),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: saving
+                          ? SizedBox(
+                              width: 19, height: 19,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2.4, color: orange))
+                          : Icon(
+                              isSaved(item)
+                                  ? Icons.bookmark
+                                  : Icons.bookmark_border,
+                              size: 22,
+                              color: isSaved(item) ? orange : muted),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 20),
               ]),
             ),
+            Container(height: 1, color: espresso.withValues(alpha: .09)),
+            const SizedBox(height: 10),
           ]),
         ),
       ),
@@ -2515,79 +2565,123 @@ class _DiscoverState extends State<DiscoverPage> {
 
   @override
   Widget build(BuildContext context) {
-    final feed = visible;
+    final inSearch = query.isNotEmpty;
+    final feed = inSearch ? searchResults : visible;
     return RefreshIndicator(
       color: orange,
-      onRefresh: refresh,
+      onRefresh: inSearch ? () => runSearch(query) : refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+        // No horizontal padding: feed cards run full screen width.
+        // Header pieces carry their own 24px inset.
+        padding: const EdgeInsets.only(top: 28, bottom: 32),
         children: [
-          const PageHead('YOUR FEED', 'Discover',
-              'Interest pick koro, Medium theke oi topic er golpo ashte thakbe.'),
-          const SizedBox(height: 26),
-          SectionHead('01', 'Your interests', trailing: TextButton(
-            onPressed: () => setState(() => editOpen = !editOpen),
-            child: Text(editOpen ? 'Done' : 'Edit',
-                style: TextStyle(
-                    color: orange, fontWeight: FontWeight.w800)),
-          )),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 420),
-            curve: springSoft,
-            alignment: Alignment.topCenter,
-            child: editOpen
-                ? _interestPicker()
-                : (selected.isEmpty
-                    ? const Text('Kono interest select kora nai.',
-                        style: TextStyle(color: muted, fontSize: 14))
-                    : Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final slug in selected)
-                          _chip(labelOf(slug), true,
-                              () => setState(() => editOpen = true)),
-                      ])),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24),
+            child: PageHead('YOUR FEED', 'Discover',
+                'Tomar interest onujayi Medium theke golpo.'),
           ),
-          const SizedBox(height: 30),
-          SectionHead('02', 'For you', trailing: Press(
-            onTap: refresh,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(Icons.refresh, size: 20, color: orange),
+          const SizedBox(height: 22),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: _searchBar(),
+          ),
+          const SizedBox(height: 24),
+          if (inSearch)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: SectionHead('01', 'Results for "$query"',
+                  trailing: TextButton(
+                    onPressed: clearSearch,
+                    child: Text('Feed e firo',
+                        style: TextStyle(
+                            color: orange, fontWeight: FontWeight.w800)),
+                  )),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: SectionHead('01', 'For you', trailing: Press(
+                onTap: refresh,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(Icons.refresh, size: 20, color: orange),
+                ),
+              )),
             ),
-          )),
-          if (selected.length > 1) ...[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(children: [
-                _chip('All', filterSlug == null,
-                    () => setState(() => filterSlug = null)),
-                for (final slug in selected) ...[
-                  const SizedBox(width: 8),
-                  _chip(labelOf(slug), filterSlug == slug,
-                      () => setState(() => filterSlug = slug)),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 16),
+            if (selected.length > 1) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(children: [
+                  _chip('All', filterSlug == null,
+                      () => setState(() => filterSlug = null)),
+                  for (final slug in selected) ...[
+                    const SizedBox(width: 8),
+                    _chip(labelOf(slug), filterSlug == slug,
+                        () => setState(() => filterSlug = slug)),
+                  ],
+                ]),
+              ),
+              const SizedBox(height: 16),
+            ],
           ],
-          if (selected.isEmpty)
-            const EmptyState(Icons.explore_outlined, 'Interest pick koro',
-                'Upor theke topic select korlei ekhane Medium er feed ashbe.')
-          else if (loading && items.isEmpty) ...[
-            const ShimmerBox(h: 210),
-            const ShimmerBox(h: 130),
-            const ShimmerBox(h: 130),
-            const ShimmerBox(h: 130),
-          ] else if (error != null && items.isEmpty)
-            EmptyState(Icons.wifi_off_outlined, 'Feed ashe nai', error!)
+          if (inSearch && searching) ...[
+            const ShimmerBox(h: 240),
+            const ShimmerBox(h: 180),
+            const ShimmerBox(h: 180),
+          ] else if (inSearch && searchError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: EmptyState(
+                  Icons.search_off_outlined, 'Kichu pelam na', searchError!),
+            )
+          else if (!inSearch && selected.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(children: [
+                const EmptyState(Icons.explore_outlined, 'Feed khali',
+                    'Tune feed theke interest select korlei ekhane Medium er golpo ashbe.'),
+                const SizedBox(height: 14),
+                Press(
+                  onTap: openTune,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 14),
+                    decoration: BoxDecoration(
+                        color: orange,
+                        borderRadius: BorderRadius.circular(999)),
+                    child: const Text('Tune feed',
+                        style: TextStyle(
+                            color: cream,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15)),
+                  ),
+                ),
+              ]),
+            )
+          else if (!inSearch && loading && items.isEmpty) ...[
+            const ShimmerBox(h: 240),
+            const ShimmerBox(h: 180),
+            const ShimmerBox(h: 180),
+            const ShimmerBox(h: 180),
+          ] else if (!inSearch && error != null && items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child:
+                  EmptyState(Icons.wifi_off_outlined, 'Feed ashe nai', error!),
+            )
           else if (feed.isEmpty)
-            const EmptyState(Icons.explore_outlined, 'Ekhane kichu nai',
-                'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.')
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: EmptyState(Icons.explore_outlined, 'Ekhane kichu nai',
+                  'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.'),
+            )
           else
             for (int i = 0; i < feed.length; i++) _feedCard(feed[i], i),
-          if (loading && items.isNotEmpty)
+          if (!inSearch && loading && items.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Center(
@@ -2602,6 +2696,233 @@ class _DiscoverState extends State<DiscoverPage> {
   }
 }
 
+
+/// Algorithm page: pick interests (inbuilt + custom) that drive the
+/// Discover feed. Opened only from the Tune feed button.
+class InterestTunePage extends StatefulWidget {
+  final Set<String> selected;
+  final List<(String, String)> custom;
+  final void Function(String slug) onToggle;
+  final Future<(bool, String)> Function(String label) onAddCustom;
+  final void Function(String slug) onRemoveCustom;
+  const InterestTunePage({
+    super.key,
+    required this.selected,
+    required this.custom,
+    required this.onToggle,
+    required this.onAddCustom,
+    required this.onRemoveCustom,
+  });
+  @override
+  State<InterestTunePage> createState() => _InterestTuneState();
+}
+
+class _InterestTuneState extends State<InterestTunePage> {
+  final customCtrl = TextEditingController();
+  bool adding = false;
+
+  @override
+  void dispose() {
+    customCtrl.dispose();
+    super.dispose();
+  }
+
+  List<(String, String)> get allInterests =>
+      [...builtinInterests, ...widget.custom];
+
+  Future<void> _add() async {
+    if (adding) return;
+    setState(() => adding = true);
+    final (ok, msg) = await widget.onAddCustom(customCtrl.text);
+    if (!mounted) return;
+    setState(() => adding = false);
+    if (ok) customCtrl.clear();
+    if (msg.isNotEmpty) showSuccess(context, msg);
+  }
+
+  Widget _chip(String label, bool on, VoidCallback onTap,
+      {VoidCallback? onRemove}) {
+    return Press(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: dStd,
+        curve: springSoft,
+        padding: EdgeInsets.fromLTRB(14, 9, onRemove != null ? 8 : 14, 9),
+        decoration: BoxDecoration(
+          color: on ? espresso : paper,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+              color: on ? espresso : espresso.withValues(alpha: .14)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (on) ...[
+            Icon(Icons.check, size: 14, color: orange),
+            const SizedBox(width: 5),
+          ],
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: on ? cream : espresso)),
+          if (onRemove != null) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRemove,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(Icons.close,
+                    size: 14, color: on ? cream : muted),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: cream,
+      body: Stack(children: [
+        const Positioned.fill(child: SwissBackdrop(ghost: 'Tune')),
+        SafeArea(
+          child: ListView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+            children: [
+              Row(children: [
+                Press(
+                  onTap: () => Navigator.of(context).pop(),
+                  child: Container(
+                    width: 44, height: 44,
+                    decoration: BoxDecoration(
+                        color: paper,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: espresso.withValues(alpha: .1))),
+                    child: const Icon(Icons.arrow_back, color: espresso),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Text('Tune your feed',
+                      style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: espresso)),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                      color: orange.withValues(alpha: .15),
+                      borderRadius: BorderRadius.circular(999)),
+                  child: Text('${widget.selected.length} on',
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: orange)),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              const Text(
+                  'Je topic gula select korba, Discover feed e Medium theke oi topic er golpoi ashbe.',
+                  style: TextStyle(color: muted, height: 1.55, fontSize: 14.5)),
+              const SizedBox(height: 28),
+              const SectionHead('01', 'Your interests'),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (label, slug) in allInterests)
+                  _chip(label, widget.selected.contains(slug), () {
+                    widget.onToggle(slug);
+                    setState(() {});
+                  },
+                      onRemove: widget.custom.any((c) => c.$2 == slug)
+                          ? () {
+                              widget.onRemoveCustom(slug);
+                              setState(() {});
+                            }
+                          : null),
+              ]),
+              const SizedBox(height: 30),
+              const SectionHead('02', 'Nijer interest'),
+              Row(children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                        color: paper,
+                        borderRadius: BorderRadius.circular(999),
+                        border:
+                            Border.all(color: espresso.withValues(alpha: .1))),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextField(
+                      controller: customCtrl,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _add(),
+                      decoration: const InputDecoration(
+                        hintText: 'Nijer interest add koro…',
+                        hintStyle: TextStyle(color: muted, fontSize: 14),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 13),
+                      ),
+                      style:
+                          const TextStyle(color: espresso, fontSize: 14.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Press(
+                  onTap: adding ? null : _add,
+                  child: Container(
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    decoration: BoxDecoration(
+                        color: orange,
+                        borderRadius: BorderRadius.circular(999)),
+                    child: Center(
+                      child: adding
+                          ? const SizedBox(
+                              width: 18, height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2.4, color: cream))
+                          : const Text('Add',
+                              style: TextStyle(
+                                  color: cream,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5)),
+                    ),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              const Text('Custom interest Medium er tag onujayi feed anbe.',
+                  style: TextStyle(color: muted, fontSize: 12.5)),
+              const SizedBox(height: 34),
+              Press(
+                onTap: () => Navigator.of(context).pop(),
+                child: Container(
+                  height: 54,
+                  decoration: BoxDecoration(
+                      color: espresso,
+                      borderRadius: BorderRadius.circular(999)),
+                  child: const Center(
+                    child: Text('Done — feed dekho',
+                        style: TextStyle(
+                            color: cream,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+}
 
 class ReaderPage extends StatefulWidget {
   final Article article;
