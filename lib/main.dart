@@ -123,7 +123,7 @@ class SuccessToast extends StatelessWidget {
         Container(width:24,height:24,decoration:BoxDecoration(color:orange,shape:BoxShape.circle),
           child:const Center(child:AnimCheck(true,size:15))),
         const SizedBox(width:9),
-        Text(text,style:const TextStyle(color:cream,fontWeight:FontWeight.w700)),
+        Flexible(child:Text(text,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:cream,fontWeight:FontWeight.w700))),
       ])));
 }
 void showSuccess(BuildContext c,String text){
@@ -1123,7 +1123,7 @@ class _PressState extends State<Press> {
 // ---- animate-ui style animated icons (style recreated in Flutter) ----
 // Line icons that animate on select/tap: book opens, bookmark fills and
 // drops, note lines draw in, gear rotates, marker sweeps, list staggers.
-enum AnimIconKind { book, bookmark, note, gear, highlight, list, text }
+enum AnimIconKind { book, bookmark, note, gear, highlight, list, text, compass }
 
 class AnimIcon extends StatelessWidget {
   final AnimIconKind kind;
@@ -1253,6 +1253,23 @@ class _AnimIconPainter extends CustomPainter {
         c.drawCircle(const Offset(12, 12), 5.4, stroke);
         c.drawCircle(const Offset(12, 12), 1.9,
             Paint()..color = color.withValues(alpha: .25 + .75 * p.clamp(0.0, 1.0)));
+      case AnimIconKind.compass:
+        // ring + needle swings to north-east as pose grows
+        c.drawCircle(const Offset(12, 12), 8.6, stroke);
+        final ang = -math.pi / 2 + p * math.pi / 2.6;
+        final tip = Offset(12 + 6.2 * math.cos(ang), 12 + 6.2 * math.sin(ang));
+        final tail = Offset(12 - 6.2 * math.cos(ang), 12 - 6.2 * math.sin(ang));
+        final side = Offset(-math.sin(ang), math.cos(ang));
+        final needle = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(12 + side.dx * 2.4, 12 + side.dy * 2.4)
+          ..lineTo(tail.dx, tail.dy)
+          ..lineTo(12 - side.dx * 2.4, 12 - side.dy * 2.4)
+          ..close();
+        c.drawPath(needle,
+            Paint()..color = color.withValues(alpha: .3 + .7 * p.clamp(0.0, 1.0)));
+        c.drawPath(needle, stroke..strokeWidth = 1.6);
+        c.drawCircle(const Offset(12, 12), 1.6, fill);
       case AnimIconKind.highlight:
         // marker tip + sweeping underline
         final sweep = p.clamp(0.0, 1.0);
@@ -1513,6 +1530,7 @@ class _MorphTabBar extends StatelessWidget{
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
     const items=[(AnimIconKind.book,'Read'),
+      (AnimIconKind.compass,'Discover'),
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
@@ -1521,11 +1539,11 @@ class _MorphTabBar extends StatelessWidget{
         border:Border.all(color:espresso.withValues(alpha:.08)),
         boxShadow:[BoxShadow(color:espresso.withValues(alpha:.08),blurRadius:24,offset:const Offset(0,8))]),
       child:LayoutBuilder(builder:(_,box){
-        final w=box.maxWidth/4;
+        final w=box.maxWidth/5;
         return Stack(children:[
           AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:56,
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
-          Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
+          Row(children:[for(int i=0;i<5;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
               AnimIcon(items[i].$1,active:tab==i,
                   color:tab==i?orange:muted,size:24),
@@ -1746,7 +1764,7 @@ class _HomeState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_home(), _savedPage(), _notesPage(), const SettingsPage()];
+    final pages = [_home(), DiscoverPage(onOpen: open), _savedPage(), _notesPage(), const SettingsPage()];
     return Scaffold(
       body: CornerMarks(child: Stack(children: [
         const Positioned.fill(child: SwissBackdrop()),
@@ -1977,6 +1995,613 @@ class _ArticleRow extends StatelessWidget {
         ),
       ));
 }
+
+// ---- Discover: pick interests, get a Medium-like feed ----
+// Inbuilt interests + custom ones the user adds. Selected interests are
+// saved in prefs; the feed merges Medium's public tag RSS feeds
+// (medium.com/feed/tag/<slug>) and tapping a card opens the reader.
+const builtinInterests = <(String, String)>[
+  ('Technology', 'technology'),
+  ('AI', 'artificial-intelligence'),
+  ('Programming', 'programming'),
+  ('Flutter', 'flutter'),
+  ('Android', 'android'),
+  ('Web Dev', 'web-development'),
+  ('Data Science', 'data-science'),
+  ('Design', 'design'),
+  ('UI/UX', 'ux-design'),
+  ('Productivity', 'productivity'),
+  ('Self Improvement', 'self-improvement'),
+  ('Business', 'business'),
+  ('Startups', 'startups'),
+  ('Entrepreneurship', 'entrepreneurship'),
+  ('Marketing', 'marketing'),
+  ('Money', 'money'),
+  ('Science', 'science'),
+  ('Psychology', 'psychology'),
+  ('Philosophy', 'philosophy'),
+  ('History', 'history'),
+  ('Books', 'books'),
+  ('Writing', 'writing'),
+  ('Movies', 'movies'),
+  ('Music', 'music'),
+  ('Anime', 'anime'),
+  ('Gaming', 'gaming'),
+  ('Health', 'health'),
+  ('Fitness', 'fitness'),
+  ('Travel', 'travel'),
+  ('Food', 'food'),
+  ('Photography', 'photography'),
+  ('Relationships', 'relationships'),
+  ('Education', 'education'),
+  ('Leadership', 'leadership'),
+];
+
+String slugifyInterest(String raw) => raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+    .replaceAll(RegExp(r'^-+|-+$'), '');
+
+class DiscoverPage extends StatefulWidget {
+  final Future<void> Function(Article) onOpen;
+  const DiscoverPage({super.key, required this.onOpen});
+  @override
+  State<DiscoverPage> createState() => _DiscoverState();
+}
+
+class _DiscoverState extends State<DiscoverPage> {
+  final customCtrl = TextEditingController();
+  final selected = <String>{};
+  final custom = <(String, String)>[]; // (label, slug)
+  List<FeedItem> items = [];
+  String? filterSlug; // null = All
+  bool loading = true;
+  bool editOpen = false;
+  bool adding = false;
+  String? error;
+  String? openingUrl;
+  String? savingUrl;
+  Timer? _debounce;
+
+  List<(String, String)> get allInterests => [...builtinInterests, ...custom];
+  String labelOf(String slug) => allInterests
+      .firstWhere((i) => i.$2 == slug, orElse: () => (slug, slug)).$1;
+  List<({String label, String slug})> get selectedRecords => [
+        for (final s in selected) (label: labelOf(s), slug: s),
+      ];
+  List<FeedItem> get visible => filterSlug == null
+      ? items
+      : items.where((i) => i.interestSlug == filterSlug).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    for (final s in Store.p.getStringList('customInterests') ?? []) {
+      final parts = s.split('|');
+      if (parts.length == 2) custom.add((parts[0], parts[1]));
+    }
+    final saved = Store.p.getStringList('interests');
+    if (saved == null) {
+      // First time: start with a small set and open the picker.
+      selected.addAll(['technology', 'artificial-intelligence', 'design']);
+      editOpen = true;
+      _saveInterests();
+    } else {
+      selected.addAll(saved);
+    }
+    // Show the cached feed instantly, then refresh in the background.
+    items = Store.list('discoverCache').map(FeedItem.fromJson).toList();
+    if (items.isNotEmpty) loading = false;
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    customCtrl.dispose();
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _saveInterests() =>
+      Store.p.setStringList('interests', selected.toList());
+  void _saveCustom() => Store.p.setStringList(
+      'customInterests', [for (final c in custom) '${c.$1}|${c.$2}']);
+
+  Future<void> refresh() async {
+    if (selected.isEmpty) {
+      setState(() { items = []; loading = false; error = null; });
+      return;
+    }
+    setState(() { loading = true; error = null; });
+    try {
+      final feed = await fetchDiscoverFeed(selectedRecords);
+      if (!mounted) return;
+      setState(() { items = feed; loading = false; });
+      await Store.setList(
+          'discoverCache', feed.take(60).map((e) => e.toJson()).toList());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = items.isEmpty
+            ? e.toString().replaceFirst('Exception: ', '')
+            : null;
+      });
+      if (items.isNotEmpty) showSuccess(context, 'Feed refresh holo na');
+    }
+  }
+
+  void _scheduleRefresh() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 650), refresh);
+  }
+
+  void toggleInterest(String slug) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (selected.contains(slug)) {
+        selected.remove(slug);
+        if (filterSlug == slug) filterSlug = null;
+      } else {
+        selected.add(slug);
+      }
+    });
+    _saveInterests();
+    _scheduleRefresh();
+  }
+
+  Future<void> addCustom() async {
+    final label = customCtrl.text.trim();
+    final slug = slugifyInterest(label);
+    if (slug.length < 2) {
+      showSuccess(context, 'Interest er nam ta likho age');
+      return;
+    }
+    if (allInterests.any((i) => i.$2 == slug)) {
+      if (!selected.contains(slug)) toggleInterest(slug);
+      customCtrl.clear();
+      showSuccess(context, '${labelOf(slug)} already ache, select kore dilam');
+      return;
+    }
+    setState(() => adding = true);
+    try {
+      // Validate against Medium first so a made-up tag does not leave
+      // the user staring at an empty feed.
+      await fetchTagFeed(label, slug);
+      if (!mounted) return;
+      setState(() {
+        custom.add((label, slug));
+        selected.add(slug);
+        adding = false;
+      });
+      _saveCustom();
+      _saveInterests();
+      customCtrl.clear();
+      showSuccess(context, '$label add hoise');
+      refresh();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => adding = false);
+      showSuccess(context, 'Medium e "$label" name e tag pelam na');
+    }
+  }
+
+  void removeCustom(String slug) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      custom.removeWhere((c) => c.$2 == slug);
+      selected.remove(slug);
+      if (filterSlug == slug) filterSlug = null;
+    });
+    _saveCustom();
+    _saveInterests();
+    _scheduleRefresh();
+  }
+
+  Future<void> openItem(FeedItem item) async {
+    if (openingUrl != null) return;
+    setState(() => openingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      await widget.onOpen(a);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  bool isSaved(FeedItem item) =>
+      Store.list('bookmarks').any((e) => e['url'] == item.url);
+
+  Future<void> saveItem(FeedItem item) async {
+    if (savingUrl != null) return;
+    if (isSaved(item)) {
+      showSuccess(context, 'Already Saved e ache');
+      return;
+    }
+    setState(() => savingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      final b = Store.list('bookmarks');
+      if (!b.any((e) => e['url'] == a.url)) {
+        b.insert(0, {
+          'url': a.url,
+          'title': a.title,
+          'author': a.author,
+          'heroImage': a.heroImage,
+          'article': a.toJson(),
+        });
+        await Store.setList('bookmarks', b);
+      }
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Saved to your library');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Save holo na, abar try koro');
+    }
+  }
+
+  String _when(DateTime? d) {
+    if (d == null) return '';
+    final diff = DateTime.now().difference(d.toLocal());
+    if (diff.inMinutes < 60) return '${diff.inMinutes.clamp(1, 59)}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 30) return '${diff.inDays}d ago';
+    return '${d.day}/${d.month}/${d.year}';
+  }
+
+  Widget _chip(String label, bool on, VoidCallback onTap,
+      {VoidCallback? onRemove}) {
+    return Press(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: dStd,
+        curve: springSoft,
+        padding: EdgeInsets.fromLTRB(14, 9, onRemove != null ? 8 : 14, 9),
+        decoration: BoxDecoration(
+          color: on ? espresso : paper,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+              color: on ? espresso : espresso.withValues(alpha: .14)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (on) ...[
+            Icon(Icons.check, size: 14, color: orange),
+            const SizedBox(width: 5),
+          ],
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: on ? cream : espresso)),
+          if (onRemove != null) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRemove,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(Icons.close,
+                    size: 14, color: on ? cream : muted),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _interestPicker() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (label, slug) in allInterests)
+          _chip(label, selected.contains(slug), () => toggleInterest(slug),
+              onRemove: custom.any((c) => c.$2 == slug)
+                  ? () => removeCustom(slug)
+                  : null),
+      ]),
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+                color: paper,
+                borderRadius: BorderRadius.circular(999),
+                border:
+                    Border.all(color: espresso.withValues(alpha: .1))),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              controller: customCtrl,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => addCustom(),
+              decoration: const InputDecoration(
+                hintText: 'Nijer interest add koro…',
+                hintStyle: TextStyle(color: muted, fontSize: 14),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(vertical: 13),
+              ),
+              style: const TextStyle(color: espresso, fontSize: 14.5),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Press(
+          onTap: adding ? null : addCustom,
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: BoxDecoration(
+                color: orange, borderRadius: BorderRadius.circular(999)),
+            child: Center(
+              child: adding
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: cream))
+                  : const Text('Add',
+                      style: TextStyle(
+                          color: cream,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5)),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      const Text('Custom interest Medium er tag onujayi feed anbe.',
+          style: TextStyle(color: muted, fontSize: 12.5)),
+    ]);
+  }
+
+  Widget _feedCard(FeedItem item, int index) {
+    final opening = openingUrl == item.url;
+    final saving = savingUrl == item.url;
+    final hero = index == 0 && filterSlug == null;
+    final meta = [
+      if ((item.author ?? '').isNotEmpty) item.author!,
+      if (_when(item.publishedAt).isNotEmpty) _when(item.publishedAt),
+    ].join(' · ');
+    return StaggerIn(
+      index: index,
+      child: Press(
+        onTap: () => openItem(item),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [BoxShadow(color: espresso.withValues(alpha: .05),
+                  blurRadius: 16, offset: const Offset(0, 6))],
+              border: Border.all(color: espresso.withValues(alpha: .08))),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (hero && item.image != null)
+              ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(22)),
+                child: Image.network(item.image!,
+                    height: 190,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Container(
+                            width: 26, height: 26,
+                            decoration: BoxDecoration(
+                                color: orange.withValues(alpha: .16),
+                                shape: BoxShape.circle),
+                            child: Center(
+                              child: Text(
+                                  (item.author?.isNotEmpty == true
+                                          ? item.author![0]
+                                          : 'M')
+                                      .toUpperCase(),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: orange)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(meta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: muted,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                        ]),
+                        const SizedBox(height: 10),
+                        Text(item.title,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: hero ? 22 : 18,
+                                height: 1.28,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.3,
+                                color: espresso)),
+                        if ((item.excerpt ?? '').isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(item.excerpt!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.5,
+                                  color: muted)),
+                        ],
+                        const SizedBox(height: 12),
+                        Row(children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                                color: orange.withValues(alpha: .14),
+                                borderRadius: BorderRadius.circular(999)),
+                            child: Text(item.interest,
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: orange)),
+                          ),
+                          const Spacer(),
+                          if (opening)
+                            SizedBox(
+                                width: 18, height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2.4, color: orange))
+                          else
+                            Press(
+                              onTap: () => saveItem(item),
+                              child: Padding(
+                                padding: const EdgeInsets.all(6),
+                                child: saving
+                                    ? SizedBox(
+                                        width: 18, height: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2.4, color: orange))
+                                    : Icon(
+                                        isSaved(item)
+                                            ? Icons.bookmark
+                                            : Icons.bookmark_border,
+                                        size: 21,
+                                        color: isSaved(item)
+                                            ? orange
+                                            : muted),
+                              ),
+                            ),
+                        ]),
+                      ]),
+                ),
+                if (!hero && item.image != null) ...[
+                  const SizedBox(width: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.network(item.image!,
+                        width: 84, height: 84, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const SizedBox(width: 84, height: 84)),
+                  ),
+                ],
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final feed = visible;
+    return RefreshIndicator(
+      color: orange,
+      onRefresh: refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+        children: [
+          const PageHead('YOUR FEED', 'Discover',
+              'Interest pick koro, Medium theke oi topic er golpo ashte thakbe.'),
+          const SizedBox(height: 26),
+          SectionHead('01', 'Your interests', trailing: TextButton(
+            onPressed: () => setState(() => editOpen = !editOpen),
+            child: Text(editOpen ? 'Done' : 'Edit',
+                style: TextStyle(
+                    color: orange, fontWeight: FontWeight.w800)),
+          )),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 420),
+            curve: springSoft,
+            alignment: Alignment.topCenter,
+            child: editOpen
+                ? _interestPicker()
+                : (selected.isEmpty
+                    ? const Text('Kono interest select kora nai.',
+                        style: TextStyle(color: muted, fontSize: 14))
+                    : Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final slug in selected)
+                          _chip(labelOf(slug), true,
+                              () => setState(() => editOpen = true)),
+                      ])),
+          ),
+          const SizedBox(height: 30),
+          SectionHead('02', 'For you', trailing: Press(
+            onTap: refresh,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(Icons.refresh, size: 20, color: orange),
+            ),
+          )),
+          if (selected.length > 1) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(children: [
+                _chip('All', filterSlug == null,
+                    () => setState(() => filterSlug = null)),
+                for (final slug in selected) ...[
+                  const SizedBox(width: 8),
+                  _chip(labelOf(slug), filterSlug == slug,
+                      () => setState(() => filterSlug = slug)),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (selected.isEmpty)
+            const EmptyState(Icons.explore_outlined, 'Interest pick koro',
+                'Upor theke topic select korlei ekhane Medium er feed ashbe.')
+          else if (loading && items.isEmpty) ...[
+            const ShimmerBox(h: 210),
+            const ShimmerBox(h: 130),
+            const ShimmerBox(h: 130),
+            const ShimmerBox(h: 130),
+          ] else if (error != null && items.isEmpty)
+            EmptyState(Icons.wifi_off_outlined, 'Feed ashe nai', error!)
+          else if (feed.isEmpty)
+            const EmptyState(Icons.explore_outlined, 'Ekhane kichu nai',
+                'Ei interest e ekhon kono golpo pelam na. Onno topic try koro.')
+          else
+            for (int i = 0; i < feed.length; i++) _feedCard(feed[i], i),
+          if (loading && items.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Center(
+                  child: SizedBox(
+                      width: 20, height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.4, color: orange))),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 
 class ReaderPage extends StatefulWidget {
   final Article article;
@@ -2760,6 +3385,7 @@ class _SettingsState extends State<SettingsPage> {
           await Store.setList('bookmarks', []);
           await Store.setList('notes', []);
           await Store.setList('highlights', []);
+          await Store.setList('discoverCache', []);
           if (mounted) {
             showSuccess(context, 'All reading data cleared');
           }
@@ -2772,7 +3398,7 @@ class _SettingsState extends State<SettingsPage> {
       const Row(children: [
         LogoMark(size: 36),
         SizedBox(width: 12),
-        Expanded(child: Text('Path v2.6\nRead freely, every time.',
+        Expanded(child: Text('Path v2.7\nRead freely, every time.',
             style: TextStyle(color: muted, height: 1.5))),
       ]),
     ]);

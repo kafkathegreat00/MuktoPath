@@ -456,3 +456,166 @@ Future<Article> fetchArticle(String rawUrl,
   throw Exception(
       'Every route is blocked right now (paywall protection or rate limit). Try again in a minute.\n${errors.join('\n')}');
 }
+
+// ---- Discover feed: Medium tag RSS (medium.com/feed/tag/<slug>) ----
+// Public RSS, no account needed. Each interest slug maps to one tag feed;
+// the Discover page merges the selected tags into one Medium-like feed.
+class FeedItem {
+  final String title, url, interest, interestSlug;
+  final String? author, image, excerpt;
+  final DateTime? publishedAt;
+  final List<String> categories;
+  const FeedItem({
+    required this.title,
+    required this.url,
+    required this.interest,
+    required this.interestSlug,
+    this.author,
+    this.image,
+    this.excerpt,
+    this.publishedAt,
+    this.categories = const [],
+  });
+  Map<String, dynamic> toJson() => {
+        'title': title, 'url': url, 'interest': interest,
+        'interestSlug': interestSlug, 'author': author, 'image': image,
+        'excerpt': excerpt,
+        'publishedAt': publishedAt?.toIso8601String(),
+        'categories': categories,
+      };
+  factory FeedItem.fromJson(Map<String, dynamic> j) => FeedItem(
+        title: j['title'] ?? '',
+        url: j['url'] ?? '',
+        interest: j['interest'] ?? '',
+        interestSlug: j['interestSlug'] ?? '',
+        author: j['author'],
+        image: j['image'],
+        excerpt: j['excerpt'],
+        publishedAt: j['publishedAt'] is String
+            ? DateTime.tryParse(j['publishedAt'])
+            : null,
+        categories:
+            (j['categories'] as List? ?? []).map((e) => e.toString()).toList(),
+      );
+}
+
+String _cdata(String s) {
+  var t = s.trim();
+  final m = RegExp(r'<!\[CDATA\[(.*?)\]\]>', dotAll: true).firstMatch(t);
+  if (m != null) t = m.group(1)!.trim();
+  return t
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&apos;', "'")
+      .replaceAll('&nbsp;', ' ');
+}
+
+String? _tag(String item, String tag) {
+  final m = RegExp('<$tag>(.*?)</$tag>', dotAll: true).firstMatch(item);
+  if (m == null) return null;
+  final v = _cdata(m.group(1)!);
+  return v.isEmpty ? null : v;
+}
+
+DateTime? _rssDate(String? s) {
+  if (s == null) return null;
+  // RFC 822: Mon, 21 Dec 2026 16:22:51 GMT
+  final m = RegExp(
+          r'(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})\s+(\d{2}):(\d{2}):(\d{2})')
+      .firstMatch(s);
+  if (m == null) return DateTime.tryParse(s);
+  const months = {
+    'Jan': 1, 'Feb': 2, 'Mar': 3, 'Apr': 4, 'May': 5, 'Jun': 6,
+    'Jul': 7, 'Aug': 8, 'Sep': 9, 'Oct': 10, 'Nov': 11, 'Dec': 12,
+  };
+  return DateTime.utc(
+    int.parse(m.group(3)!), months[m.group(2)!]!, int.parse(m.group(1)!),
+    int.parse(m.group(4)!), int.parse(m.group(5)!), int.parse(m.group(6)!),
+  );
+}
+
+String _stripHtml(String html) {
+  var t = html.replaceAll(RegExp(r'<[^>]+>'), ' ');
+  t = _cdata(t);
+  return t.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+List<FeedItem> parseTagFeed(String xml, String interest, String slug) {
+  final items = <FeedItem>[];
+  for (final m in RegExp(r'<item>(.*?)</item>', dotAll: true).allMatches(xml)) {
+    final item = m.group(1)!;
+    final title = _tag(item, 'title');
+    var link = _tag(item, 'link');
+    if (title == null || link == null) continue;
+    // Drop RSS tracking query so the reader gets the clean article URL.
+    link = link.split('?').first;
+    final desc = _tag(item, 'description') ?? '';
+    final content = _tag(item, 'content:encoded') ?? '';
+    final imgM = RegExp(r'<img[^>]+src="([^"]+)"')
+        .firstMatch(content.isNotEmpty ? content : desc);
+    var excerpt = _stripHtml(desc);
+    if (excerpt.length > 220) excerpt = '${excerpt.substring(0, 220).trim()}…';
+    final cats = RegExp(r'<category>(.*?)</category>', dotAll: true)
+        .allMatches(item)
+        .map((c) => _cdata(c.group(1)!))
+        .where((c) => c.isNotEmpty)
+        .toList();
+    items.add(FeedItem(
+      title: title,
+      url: link,
+      interest: interest,
+      interestSlug: slug,
+      author: _tag(item, 'dc:creator'),
+      image: imgM?.group(1),
+      excerpt: excerpt.isEmpty ? null : excerpt,
+      publishedAt: _rssDate(_tag(item, 'pubDate')),
+      categories: cats,
+    ));
+  }
+  return items;
+}
+
+Future<List<FeedItem>> fetchTagFeed(String interest, String slug) async {
+  final body = await _fetch('https://medium.com/feed/tag/$slug', secs: 15);
+  final items = parseTagFeed(body, interest, slug);
+  if (items.isEmpty) {
+    throw Exception('No stories found for "$interest"');
+  }
+  return items;
+}
+
+/// Merge several interest tag feeds into one de-duplicated, newest-first feed.
+/// One broken tag does not kill the whole feed; it only fails when every
+/// selected interest fails.
+Future<List<FeedItem>> fetchDiscoverFeed(
+    List<({String label, String slug})> interests) async {
+  final results = await Future.wait(interests.map((i) async {
+    try {
+      return await fetchTagFeed(i.label, i.slug);
+    } catch (_) {
+      return <FeedItem>[];
+    }
+  }));
+  final seen = <String>{};
+  final merged = <FeedItem>[];
+  for (final list in results) {
+    for (final item in list) {
+      if (seen.add(item.url)) merged.add(item);
+    }
+  }
+  if (merged.isEmpty) {
+    throw Exception(
+        'Feed load holo na. Internet check kore abar try koro.');
+  }
+  merged.sort((a, b) {
+    final da = a.publishedAt, db = b.publishedAt;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  });
+  return merged;
+}
