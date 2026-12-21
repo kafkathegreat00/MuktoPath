@@ -94,8 +94,8 @@ class SuccessToast extends StatelessWidget {
     child: Container(margin:const EdgeInsets.all(16),padding:const EdgeInsets.symmetric(horizontal:16,vertical:13),
       decoration:BoxDecoration(color:espresso,borderRadius:BorderRadius.circular(999)),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
-        TweenAnimationBuilder<double>(tween:Tween(begin:.4,end:1),duration:dStd,curve:spring,
-          builder:(_,t,__)=>Transform.scale(scale:t,child:Icon(Icons.check_circle,color:orange,size:20))),
+        Container(width:24,height:24,decoration:BoxDecoration(color:orange,shape:BoxShape.circle),
+          child:const Center(child:AnimCheck(true,size:15))),
         const SizedBox(width:9),
         Text(text,style:const TextStyle(color:cream,fontWeight:FontWeight.w700)),
       ])));
@@ -1076,6 +1076,348 @@ class _PressState extends State<Press> {
       );
 }
 
+
+// ---- animate-ui style animated icons (style recreated in Flutter) ----
+// Line icons that animate on select/tap: book opens, bookmark fills and
+// drops, note lines draw in, gear rotates, marker sweeps, list staggers.
+enum AnimIconKind { book, bookmark, note, gear, highlight, list, text }
+
+class AnimIcon extends StatelessWidget {
+  final AnimIconKind kind;
+  final Color color;
+  final double size;
+  final bool active;
+  final int tick;
+  const AnimIcon(this.kind,
+      {super.key, required this.color, this.size = 24,
+      this.active = false, this.tick = 0});
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        key: ValueKey('$kind-$active-$tick'),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 480),
+        curve: springSoft,
+        builder: (_, t, __) {
+          final pose = active ? t : 1 - t;
+          return CustomPaint(
+              size: Size.square(size),
+              painter: _AnimIconPainter(kind, color, pose, t));
+        },
+      );
+}
+
+class _AnimIconPainter extends CustomPainter {
+  final AnimIconKind kind;
+  final Color color;
+  final double pose; // 0 = rest/inactive, 1 = active (may overshoot)
+  final double t;
+  _AnimIconPainter(this.kind, this.color, this.pose, this.t);
+  Paint get stroke => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  Paint get fill => Paint()..color = color;
+
+  @override
+  void paint(Canvas c, Size s) {
+    final u = s.width / 24;
+    c.save();
+    c.scale(u);
+    final p = pose.clamp(-.2, 1.2);
+    switch (kind) {
+      case AnimIconKind.book:
+        // pages spread open as pose grows
+        final spread = 3 + 5 * p;
+        final lift = 2.5 * p;
+        final left = Path()
+          ..moveTo(12, 6 - lift)
+          ..cubicTo(9, 4.5 - lift, 5.5, 4.5, 12 - spread - 1, 5.5)
+          ..lineTo(12 - spread - 1, 18.5)
+          ..cubicTo(6, 17.8, 9.5, 18, 12, 19.5 - lift)
+          ..close();
+        final right = Path()
+          ..moveTo(12, 6 - lift)
+          ..cubicTo(15, 4.5 - lift, 18.5, 4.5, 12 + spread + 1, 5.5)
+          ..lineTo(12 + spread + 1, 18.5)
+          ..cubicTo(18, 17.8, 14.5, 18, 12, 19.5 - lift)
+          ..close();
+        c.drawPath(left, stroke);
+        c.drawPath(right, stroke);
+        c.drawLine(Offset(12, 6 - lift), Offset(12, 19.5 - lift), stroke);
+        if (p > .15) {
+          final a = ((p - .15) / .85).clamp(0.0, 1.0);
+          final lp = Paint()
+            ..color = color.withValues(alpha: a)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round;
+          c.drawLine(const Offset(6.2, 9), Offset(6.2 + 3.4 * a, 9.4), lp);
+          c.drawLine(const Offset(6.2, 12.4), Offset(6.2 + 3.4 * a, 12.8), lp);
+          c.drawLine(Offset(17.8 - 3.4 * a, 9.4), const Offset(17.8, 9), lp);
+          c.drawLine(Offset(17.8 - 3.4 * a, 12.8), const Offset(17.8, 12.4), lp);
+        }
+      case AnimIconKind.bookmark:
+        final drop = (1 - p) * -2.2;
+        final pop = 1 + .14 * math.sin(t * math.pi);
+        c.translate(12, 12 + drop);
+        c.scale(pop);
+        c.translate(-12, -12);
+        final ribbon = Path()
+          ..moveTo(7, 4)
+          ..lineTo(17, 4)
+          ..lineTo(17, 20)
+          ..lineTo(12, 15.8)
+          ..lineTo(7, 20)
+          ..close();
+        if (p > 0) {
+          c.drawPath(ribbon,
+              Paint()..color = color.withValues(alpha: p.clamp(0.0, 1.0)));
+        }
+        c.drawPath(ribbon, stroke);
+      case AnimIconKind.note:
+        final page = Path()
+          ..moveTo(6, 3.5)
+          ..lineTo(14.5, 3.5)
+          ..lineTo(18.5, 7.5)
+          ..lineTo(18.5, 20.5)
+          ..lineTo(6, 20.5)
+          ..close();
+        c.drawPath(page, stroke);
+        final fold = Path()
+          ..moveTo(14.5, 3.5)
+          ..lineTo(14.5, 7.5)
+          ..lineTo(18.5, 7.5);
+        c.drawPath(fold, stroke);
+        for (int i = 0; i < 3; i++) {
+          final lp = ((p * 1.5) - i * .28).clamp(0.0, 1.0);
+          if (lp <= 0) continue;
+          final y = 11.5 + i * 3.4;
+          c.drawLine(Offset(9, y), Offset(9 + (i == 2 ? 4.2 : 6.4) * lp, y),
+              stroke..strokeWidth = 1.8);
+        }
+      case AnimIconKind.gear:
+        c.translate(12, 12);
+        c.rotate(p * math.pi / 2);
+        c.translate(-12, -12);
+        for (int i = 0; i < 8; i++) {
+          final a = i * math.pi / 4;
+          final inner = Offset(12 + 5.6 * math.cos(a), 12 + 5.6 * math.sin(a));
+          final outer = Offset(12 + 8.4 * math.cos(a), 12 + 8.4 * math.sin(a));
+          c.drawLine(inner, outer, stroke..strokeWidth = 2.6);
+        }
+        c.drawCircle(const Offset(12, 12), 5.4, stroke);
+        c.drawCircle(const Offset(12, 12), 1.9,
+            Paint()..color = color.withValues(alpha: .25 + .75 * p.clamp(0.0, 1.0)));
+      case AnimIconKind.highlight:
+        // marker tip + sweeping underline
+        final sweep = p.clamp(0.0, 1.0);
+        final marker = Path()
+          ..moveTo(14.5, 3.5)
+          ..lineTo(20, 9)
+          ..lineTo(11, 18)
+          ..lineTo(6.5, 17.5)
+          ..lineTo(6, 13)
+          ..close();
+        c.drawPath(marker, stroke);
+        c.drawLine(const Offset(12.8, 6.2), const Offset(17.8, 11.2), stroke);
+        final hl = Paint()
+          ..color = color
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round;
+        c.drawLine(const Offset(4, 21), Offset(4 + 16 * sweep, 21), hl);
+      case AnimIconKind.list:
+        for (int i = 0; i < 3; i++) {
+          final lp = ((p * 1.5) - i * .28).clamp(0.0, 1.0);
+          final y = 6.5 + i * 5.5;
+          final dx = (1 - lp) * 5;
+          c.drawCircle(Offset(5.5 + dx, y), 1.5, fill);
+          c.drawLine(Offset(9.5 + dx, y),
+              Offset(9.5 + dx + (i == 1 ? 7 : 10) * lp, y),
+              stroke..strokeWidth = 2.1);
+        }
+      case AnimIconKind.text:
+        final pop = .88 + .12 * p;
+        c.translate(12, 11);
+        c.scale(pop);
+        c.translate(-12, -11);
+        final a = Path()
+          ..moveTo(7, 18)
+          ..lineTo(12, 5)
+          ..lineTo(17, 18);
+        c.drawPath(a, stroke);
+        c.drawLine(const Offset(9.2, 13.8), const Offset(14.8, 13.8), stroke);
+        final sweep = p.clamp(0.0, 1.0);
+        c.drawLine(const Offset(5, 21.4), Offset(5 + 14 * sweep, 21.4),
+            stroke..strokeWidth = 2.4);
+    }
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AnimIconPainter old) =>
+      old.pose != pose || old.color != color || old.kind != kind;
+}
+
+// Spring switch (animate-ui style): thumb stretches while it travels.
+class SpringSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const SpringSwitch({super.key, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) => Press(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(!value);
+        },
+        child: AnimatedContainer(
+          duration: dStd,
+          curve: easeOut,
+          width: 54,
+          height: 32,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+              color: value ? orange : espresso.withValues(alpha: .18),
+              borderRadius: BorderRadius.circular(999)),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 380),
+            curve: spring,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+                width: 26,
+                height: 26,
+                decoration: const BoxDecoration(
+                    color: Colors.white, shape: BoxShape.circle)),
+          ),
+        ),
+      );
+}
+
+// Animated check draw-in (checkbox primitive).
+class AnimCheck extends StatelessWidget {
+  final bool value;
+  final Color color;
+  final double size;
+  const AnimCheck(this.value, {super.key, this.color = cream, this.size = 17});
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        key: ValueKey(value),
+        tween: Tween(begin: 0, end: value ? 1 : 0),
+        duration: const Duration(milliseconds: 340),
+        curve: springSoft,
+        builder: (_, t, __) => CustomPaint(
+            size: Size.square(size),
+            painter: _CheckPainter(color, t.clamp(0.0, 1.0))),
+      );
+}
+
+class _CheckPainter extends CustomPainter {
+  final Color color;
+  final double t;
+  _CheckPainter(this.color, this.t);
+  @override
+  void paint(Canvas c, Size s) {
+    if (t <= 0) return;
+    final u = s.width / 24;
+    c.scale(u);
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final path = Path()
+      ..moveTo(4.5, 12.5)
+      ..lineTo(9.8, 17.8)
+      ..lineTo(19.5, 6.5);
+    for (final m in path.computeMetrics()) {
+      c.drawPath(m.extractPath(0, m.length * t), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter old) => old.t != t;
+}
+
+// Sliding number (animate-ui style): digits roll vertically on change.
+class SlidingNumber extends StatelessWidget {
+  final int value;
+  final TextStyle? style;
+  const SlidingNumber(this.value, {super.key, this.style});
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 320),
+          switchInCurve: springSoft,
+          switchOutCurve: easeIn,
+          transitionBuilder: (child, anim) => SlideTransition(
+            position: Tween<Offset>(
+                    begin: const Offset(0, .9), end: Offset.zero)
+                .animate(anim),
+            child: FadeTransition(opacity: anim, child: child),
+          ),
+          child: Text('$value', key: ValueKey(value), style: style),
+        ),
+      );
+}
+
+// Accordion (animate-ui style): spring height + rotating chevron.
+class SpringAccordion extends StatefulWidget {
+  final String title;
+  final Widget child;
+  const SpringAccordion({super.key, required this.title, required this.child});
+  @override
+  State<SpringAccordion> createState() => _AccordionState();
+}
+
+class _AccordionState extends State<SpringAccordion> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+            color: paper,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: espresso.withValues(alpha: .08))),
+        child: Column(children: [
+          Press(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => open = !open);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+              child: Row(children: [
+                Expanded(
+                    child: Text(widget.title,
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: espresso))),
+                AnimatedRotation(
+                  turns: open ? .5 : 0,
+                  duration: const Duration(milliseconds: 380),
+                  curve: springSoft,
+                  child: Icon(Icons.keyboard_arrow_down, color: orange),
+                ),
+              ]),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 420),
+            curve: springSoft,
+            alignment: Alignment.topCenter,
+            child: open
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                    child: widget.child)
+                : const SizedBox(width: double.infinity),
+          ),
+        ]),
+      );
+}
+
+
 class CornerMarks extends StatelessWidget {
   final Widget child;
   const CornerMarks({super.key, required this.child});
@@ -1127,10 +1469,10 @@ class _MorphTabBar extends StatelessWidget{
   final int tab; final ValueChanged<int> onTap;
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
-    const items=[(Icons.menu_book_outlined,Icons.menu_book,'Read'),
-      (Icons.bookmark_border,Icons.bookmark,'Saved'),
-      (Icons.sticky_note_2_outlined,Icons.sticky_note_2,'Notes'),
-      (Icons.tune_outlined,Icons.tune,'Settings')];
+    const items=[(AnimIconKind.book,'Read'),
+      (AnimIconKind.bookmark,'Saved'),
+      (AnimIconKind.note,'Notes'),
+      (AnimIconKind.gear,'Settings')];
     return _RiseIn(delayMs:260,child:SafeArea(top:false,child:Container(height:72,margin:const EdgeInsets.fromLTRB(16,0,16,12),
       decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(999),
         border:Border.all(color:espresso.withValues(alpha:.08)),
@@ -1142,13 +1484,12 @@ class _MorphTabBar extends StatelessWidget{
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-              AnimatedScale(scale:tab==i?1.12:1,duration:dStd,curve:easeOut,
-                child:AnimatedSwitcher(duration:dMicro,transitionBuilder:(c,a)=>ScaleTransition(scale:a,child:c),
-                  child:Icon(tab==i?items[i].$2:items[i].$1,key:ValueKey(tab==i),color:tab==i?orange:muted,size:23))),
+              AnimIcon(items[i].$1,active:tab==i,
+                  color:tab==i?orange:muted,size:24),
               const SizedBox(height:3),
               AnimatedDefaultTextStyle(duration:dStd,curve:easeOut,
                 style:TextStyle(fontSize:11,fontWeight:tab==i?FontWeight.w800:FontWeight.w600,color:tab==i?espresso:muted),
-                child:Text(items[i].$3)),
+                child:Text(items[i].$2)),
             ]))))]),
         ]);}))));
   }
@@ -1180,7 +1521,7 @@ class _OnboardingState extends State<OnboardingPage>{
       AnimatedContainer(duration:dStd,curve:spring,width:28,height:28,
         decoration:BoxDecoration(color:v?orange:Colors.transparent,shape:BoxShape.circle,
           border:Border.all(color:v?orange:muted,width:2)),
-        child:v?const Icon(Icons.check,color:cream,size:17):null),
+        child:AnimCheck(v)),
       const SizedBox(width:12),
       Expanded(child:Text(t,style:TextStyle(fontSize:15,height:1.45,color:ink,
         fontWeight:v?FontWeight.w700:FontWeight.w500)))]))));
@@ -1611,6 +1952,7 @@ class _ReaderState extends State<ReaderPage> {
   final scroll = ScrollController();
   double progress = 0;
   String selectedText = '';
+  int tickHl = 0, tickNote = 0, tickToc = 0, tickText = 0;
   final headingKeys = <int, GlobalKey>{};
   double _lastSaved = -1;
   List<Map<String, dynamic>> get highlights => Store.list('highlights')
@@ -1916,7 +2258,7 @@ fontName = Store.p.getString('readFont') ??
                             Store.p.setDouble('fontSize', fontSize);
                           })),
                       icon: const Icon(Icons.text_decrease)),
-                  Text('${fontSize.round()}',
+                  SlidingNumber(fontSize.round(),
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                   IconButton(
                       onPressed: () => setS(() => setState(() {
@@ -2022,9 +2364,8 @@ fontName = Store.p.getString('readFont') ??
                 Row(children: [
                   const Text('Justify text', style: TextStyle(color: espresso)),
                   const Spacer(),
-                  Switch(
+                  SpringSwitch(
                       value: justify,
-                      activeThumbColor: orange,
                       onChanged: (v) => setS(() => setState(() {
                             justify = v;
                             Store.p.setBool('justify', v);
@@ -2162,23 +2503,27 @@ fontName = Store.p.getString('readFont') ??
             const Text('Path', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
-              icon: AnimatedSwitcher(duration: dStd, switchInCurve: spring, switchOutCurve: easeIn,
-                transitionBuilder: (c,a)=>ScaleTransition(scale:a,child:c),
-                child: Icon(saved ? Icons.bookmark : Icons.bookmark_border,
-                  key: ValueKey(saved), color: saved ? orange : ink)),
+              icon: AnimIcon(AnimIconKind.bookmark, active: saved,
+                  color: saved ? orange : ink),
               onPressed: toggleSave),
           IconButton(
               icon: Badge(isLabelVisible: highlights.isNotEmpty,
                   label: Text('${highlights.length}'),
-                  child: const Icon(Icons.highlight_outlined)),
-              onPressed: highlightsSheet),
+                  child: AnimIcon(AnimIconKind.highlight,
+                      active: tickHl > 0, tick: tickHl, color: ink)),
+              onPressed: () { setState(() => tickHl++); highlightsSheet(); }),
           IconButton(
-              icon: const Icon(Icons.sticky_note_2_outlined),
-              onPressed: addNote),
+              icon: AnimIcon(AnimIconKind.note,
+                  active: tickNote > 0, tick: tickNote, color: ink),
+              onPressed: () { setState(() => tickNote++); addNote(); }),
           IconButton(
-              icon: const Icon(Icons.format_list_bulleted), onPressed: tocSheet),
+              icon: AnimIcon(AnimIconKind.list,
+                  active: tickToc > 0, tick: tickToc, color: ink),
+              onPressed: () { setState(() => tickToc++); tocSheet(); }),
           IconButton(
-              icon: const Icon(Icons.text_fields), onPressed: settingsSheet),
+              icon: AnimIcon(AnimIconKind.text,
+                  active: tickText > 0, tick: tickText, color: ink),
+              onPressed: () { setState(() => tickText++); settingsSheet(); }),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'share') nativeCh.invokeMethod('shareText', {'text': '${a.title}\n${a.url}'});
@@ -2427,9 +2772,47 @@ class _SettingsState extends State<SettingsPage> {
                 setState(() => Store.p.setDouble('fontSize', v)))),
         const Icon(Icons.text_increase, color: muted),
         const SizedBox(width: 8),
-        Text('${fontSize.round()}',
+        SlidingNumber(fontSize.round(),
             style: const TextStyle(fontWeight: FontWeight.w800)),
       ]),
+      const SizedBox(height: 28),
+      SpringAccordion(
+        title: 'Reading comfort',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Line height', style: TextStyle(color: espresso)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, children: [
+            for (final (label, v) in [('Cozy', 1.65), ('Relaxed', 1.8), ('Loose', 2.0)])
+              ChoiceChip(
+                  label: Text(label),
+                  selected: (Store.p.getDouble('lineHeight') ?? 1.8) == v,
+                  selectedColor: orange.withValues(alpha: .25),
+                  onSelected: (_) =>
+                      setState(() => Store.p.setDouble('lineHeight', v))),
+          ]),
+          const SizedBox(height: 16),
+          const Text('Margins', style: TextStyle(color: espresso)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, children: [
+            for (final (label, v) in [('Wide', 18.0), ('Normal', 26.0), ('Narrow', 38.0)])
+              ChoiceChip(
+                  label: Text(label),
+                  selected: (Store.p.getDouble('margin') ?? 26) == v,
+                  selectedColor: orange.withValues(alpha: .25),
+                  onSelected: (_) =>
+                      setState(() => Store.p.setDouble('margin', v))),
+          ]),
+          const SizedBox(height: 14),
+          Row(children: [
+            const Text('Justify text', style: TextStyle(color: espresso)),
+            const Spacer(),
+            SpringSwitch(
+                value: Store.p.getBool('justify') ?? false,
+                onChanged: (v) =>
+                    setState(() => Store.p.setBool('justify', v))),
+          ]),
+        ]),
+      ),
       const SizedBox(height: 28),
       const SectionHead('05', 'Your data'),
       OutlinedButton.icon(
@@ -2450,8 +2833,8 @@ class _SettingsState extends State<SettingsPage> {
       const Row(children: [
         LogoMark(size: 36),
         SizedBox(width: 12),
-        Text('Path v2.5\nRead freely, every time.',
-            style: TextStyle(color: muted, height: 1.5)),
+        Expanded(child: Text('Path v2.6\nRead freely, every time.',
+            style: TextStyle(color: muted, height: 1.5))),
       ]),
     ]);
   }
