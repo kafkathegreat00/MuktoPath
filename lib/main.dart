@@ -2,21 +2,59 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'extract.dart';
-import 'samples.dart';
+import 'cute_font.dart';
+import 'fonts.dart';
 
-void main() {
+Future<void> _loadFont(String family, String b64) async {
+  final loader = FontLoader(family)
+    ..addFont(Future.value(
+        ByteData.sublistView(Uint8List.fromList(base64Decode(b64)))));
+  await loader.load();
+}
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Future.wait([
+    _loadFont('Lora', loraBase64),
+    _loadFont('Fredoka', fredokaBase64),
+    _loadFont('JetBrainsMono', jetbrainsMonoBase64),
+    _loadFont('Baloo', baloo2Base64),
+  ]);
   runApp(const MuktoPathApp());
 }
+
+// Reading fonts the user can pick (Settings + reader sheet).
+const readFonts = <(String, String?)>[
+  ('Serif', 'serif'),
+  ('Lora', 'Lora'),
+  ('Sans', null),
+  ('Rounded', 'Fredoka'),
+  ('Cute', 'Baloo'),
+  ('Mono', 'JetBrainsMono'),
+];
+String? fontFamilyOf(String name) =>
+    readFonts.firstWhere((f) => f.$1 == name, orElse: () => readFonts.first).$2;
+
+// Accent colour customization (whole app repaints on change).
+const accentChoices = <(String, Color)>[
+  ('Ember', Color(0xFFC75B2B)),
+  ('Teal', Color(0xFF0E7C7B)),
+  ('Forest', Color(0xFF3E7C4F)),
+  ('Plum', Color(0xFF7C4D8C)),
+  ('Crimson', Color(0xFFB23A48)),
+  ('Indigo', Color(0xFF3D5AFE)),
+];
+final accentNotifier = ValueNotifier<Color>(accentChoices.first.$2);
+Color get orange => accentNotifier.value;
 
 const cream = Color(0xFFF6F1E7);
 const paper = Color(0xFFFBF7EE);
 const espresso = Color(0xFF2A1D13);
-const orange = Color(0xFFC75B2B);
 const sepiaBg = Color(0xFFF1E4C8);
 const darkBg = Color(0xFF171310);
 const darkPaper = Color(0xFF221A14);
@@ -57,7 +95,7 @@ class SuccessToast extends StatelessWidget {
       decoration:BoxDecoration(color:espresso,borderRadius:BorderRadius.circular(999)),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
         TweenAnimationBuilder<double>(tween:Tween(begin:.4,end:1),duration:dStd,curve:spring,
-          builder:(_,t,__)=>Transform.scale(scale:t,child:const Icon(Icons.check_circle,color:orange,size:20))),
+          builder:(_,t,__)=>Transform.scale(scale:t,child:Icon(Icons.check_circle,color:orange,size:20))),
         const SizedBox(width:9),
         Text(text,style:const TextStyle(color:cream,fontWeight:FontWeight.w700)),
       ])));
@@ -144,7 +182,7 @@ PageRoute<T> springRoute<T>(Widget page) => PageRouteBuilder<T>(
 // ---- Visual elements: Swiss grid, dots, ghost type, shapes ----
 class SwissBackdrop extends StatelessWidget {
   final String ghost;
-  const SwissBackdrop({super.key, this.ghost = 'মুক্ত'});
+  const SwissBackdrop({super.key, this.ghost = 'Path'});
   @override
   Widget build(BuildContext context) => IgnorePointer(child: Stack(children: [
         Positioned.fill(child: CustomPaint(painter: _GridPainter())),
@@ -158,7 +196,7 @@ class SwissBackdrop extends StatelessWidget {
               border: Border.all(color: orange.withValues(alpha: .35), width: 2)))),
         Positioned(right: 58, top: 150,
           child: Container(width: 12, height: 12,
-            decoration: const BoxDecoration(color: orange, shape: BoxShape.circle))),
+            decoration: BoxDecoration(color: orange, shape: BoxShape.circle))),
       ]));
 }
 class _GridPainter extends CustomPainter {
@@ -185,7 +223,7 @@ class SectionHead extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 14, top: 4),
         child: Row(children: [
-          Text(no, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+          Text(no, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
               color: orange, letterSpacing: 1.5)),
           const SizedBox(width: 10),
           Flexible(child: Text(title, maxLines: 1, softWrap: false,
@@ -242,7 +280,7 @@ class PageHead extends StatelessWidget {
           Row(children: [
             Container(width: 26, height: 3, color: orange),
             const SizedBox(width: 9),
-            Text(eyebrow, style: const TextStyle(fontSize: 11, letterSpacing: 2.6,
+            Text(eyebrow, style: TextStyle(fontSize: 11, letterSpacing: 2.6,
                 fontWeight: FontWeight.w800, color: orange)),
           ]),
           const SizedBox(height: 12),
@@ -307,12 +345,19 @@ class _AppState extends State<MuktoPathApp> {
   @override
   void initState() {
     super.initState();
-    Store.init().then((_) => setState(() { ready = true; onboarded = Store.p.getBool('onboarded') ?? false; }));
+    accentNotifier.addListener(() { if (mounted) setState(() {}); });
+    Store.init().then((_) {
+      final ai = Store.p.getInt('accent') ?? 0;
+      if (ai >= 0 && ai < accentChoices.length) {
+        accentNotifier.value = accentChoices[ai].$2;
+      }
+      setState(() { ready = true; onboarded = Store.p.getBool('onboarded') ?? false; });
+    });
   }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'মুক্তপাঠ MuktoPath',
+        title: 'Path',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
@@ -326,7 +371,7 @@ class _AppState extends State<MuktoPathApp> {
         ),
         home: ready
             ? (onboarded ? const HomePage() : OnboardingPage(onDone: () => setState(() => onboarded = true)))
-            : const Scaffold(
+            : Scaffold(
                 body: Center(child: CircularProgressIndicator(color: orange))),
       );
 }
@@ -548,7 +593,7 @@ class _MotionTitleState extends State<MotionTitle>
         letterSpacing: -.9,
         fontWeight: FontWeight.w800,
         color: espresso);
-    const accentStyle = TextStyle(
+    final accentStyle = TextStyle(
         fontSize: 40,
         height: 1.12,
         letterSpacing: -.9,
@@ -730,7 +775,7 @@ class _TodayCardState extends State<TodayCard>
                                                   .14),
                                       child: Transform.scale(
                                           scale: moonT.clamp(0.0, 1.2),
-                                          child: const Icon(
+                                          child: Icon(
                                               Icons.nightlight_round,
                                               color: orange,
                                               size: 21))),
@@ -766,7 +811,7 @@ class _TodayCardState extends State<TodayCard>
                                   Container(
                                       width: 9,
                                       height: 9,
-                                      decoration: const BoxDecoration(
+                                      decoration: BoxDecoration(
                                           color: orange,
                                           shape: BoxShape.circle)),
                                 ]),
@@ -872,7 +917,7 @@ class _PasteCardState extends State<PasteCard>
                 controller: widget.ctrl,
                 focusNode: focus,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                     hintText: '',
                     prefixIcon: Icon(Icons.link, color: orange),
                     border: InputBorder.none,
@@ -1093,14 +1138,11 @@ class _MorphTabBar extends StatelessWidget{
       child:LayoutBuilder(builder:(_,box){
         final w=box.maxWidth/4;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:380),curve:swipeCurve,left:tab*w+6,top:8,width:w-12,height:56,
-            child:TweenAnimationBuilder<double>(key:ValueKey(tab),tween:Tween(begin:1.32,end:1),
-              duration:const Duration(milliseconds:460),curve:spring,
-              builder:(_,sx,child)=>Transform(transform:Matrix4.identity()..scaleByDouble(sx,2-sx>1.12?1.12:2-sx,1,1),alignment:Alignment.center,child:child),
-              child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999))))),
+          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:Curves.easeOutCubic,left:tab*w+6,top:8,width:w-12,height:56,
+            child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-              AnimatedScale(scale:tab==i?1.18:1,duration:dStd,curve:spring,
+              AnimatedScale(scale:tab==i?1.12:1,duration:dStd,curve:easeOut,
                 child:AnimatedSwitcher(duration:dMicro,transitionBuilder:(c,a)=>ScaleTransition(scale:a,child:c),
                   child:Icon(tab==i?items[i].$2:items[i].$1,key:ValueKey(tab==i),color:tab==i?orange:muted,size:23))),
               const SizedBox(height:3),
@@ -1158,7 +1200,7 @@ class _OnboardingState extends State<OnboardingPage>{
   @override Widget build(BuildContext context)=>AnimatedContainer(duration:dStd,curve:easeOut,color:[cream,sepiaBg,darkBg][themePick],child:Scaffold(backgroundColor:Colors.transparent,body:CornerMarks(child:SafeArea(child:Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(24,18,24,6),child:Row(children:[
       const LogoMark(size:36),const SizedBox(width:10),
-      Text('মুক্তপাঠ',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:ink)),
+      Text('Path',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:ink)),
       const Spacer(),
       if(step<total-1) TextButton(onPressed:finish,child:Text('Skip',style:TextStyle(color:sub))),
     ])),
@@ -1170,8 +1212,8 @@ class _OnboardingState extends State<OnboardingPage>{
           borderRadius:BorderRadius.circular(999))))])),
     Expanded(child:PageView(controller:page,physics:const PageScrollPhysics(),
       onPageChanged:(i)=>setState(()=>step=i),children:[
-      pageWrap(0,Icons.menu_book,'Read wall-free.','Paste any Medium link. MuktoPath opens the whole story — no paywall, no clutter, just the words.',
-        const Text('Swipe to see how it works →',style:TextStyle(color:orange,fontWeight:FontWeight.w700))),
+      pageWrap(0,Icons.menu_book,'Read wall-free.','Paste any Medium link. Path opens the whole story — no paywall, no clutter, just the words.',
+        Text('Swipe to see how it works →',style:TextStyle(color:orange,fontWeight:FontWeight.w700))),
       pageWrap(1,Icons.link,'Paste. Tap Read. Done.','Copy a link from Medium, come back, tap Paste link, then Read. That is the whole flow.',
         Column(children:[checkRow(checked1,'I copied an article link',()=>setState(()=>checked1=!checked1)),
           checkRow(checked2,'I know where Paste link is',()=>setState(()=>checked2=!checked2)),
@@ -1191,7 +1233,7 @@ class _OnboardingState extends State<OnboardingPage>{
                       width:themePick==['Light','Sepia','Dark'].indexOf(label)?3:1))),
                 const SizedBox(height:5),Text(label,style:TextStyle(fontSize:12,fontWeight:FontWeight.w700,color:ink))])))]),
         ])),
-      pageWrap(3,Icons.lock_outline,'One permission, honestly.','MuktoPath needs internet to fetch the article you paste. Clipboard is read only when you tap Paste link — never in the background. No account, no tracking, your library stays on this phone.',
+      pageWrap(3,Icons.lock_outline,'One permission, honestly.','Path needs internet to fetch the article you paste. Clipboard is read only when you tap Paste link — never in the background. No account, no tracking, your library stays on this phone.',
         checkRow(permCheck,'Internet for fetching articles',()=>setState(()=>permCheck=!permCheck))),
       pageWrap(4,Icons.check_circle,'You are ready.','Saved articles, notes, PDF export and reading themes are inside. Happy reading, wall-free.',
         const SuccessToast('Setup complete')),
@@ -1218,6 +1260,23 @@ class _OnboardingState extends State<OnboardingPage>{
   ])))));
 }
 
+class _KeepAlive extends StatefulWidget {
+  final Widget child;
+  const _KeepAlive({required this.child});
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
   @override
@@ -1230,8 +1289,18 @@ class _HomeState extends State<HomePage> {
   String route = '';
   String? error;
   int tab = 0;
-  int prevTab = 0;
-  @override void dispose(){ctrl.dispose();super.dispose();}
+  final pageCtrl = PageController();
+  bool _programmatic = false;
+  @override void dispose(){ctrl.dispose();pageCtrl.dispose();super.dispose();}
+  void goTab(int i) {
+    if (i == tab) return;
+    HapticFeedback.selectionClick();
+    setState(() => tab = i);
+    _programmatic = true;
+    pageCtrl.animateToPage(i,
+        duration: const Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic).whenComplete(() => _programmatic = false);
+  }
 
   Future<void> open(Article a) async {
     final h = Store.list('history').where((e) => e['url'] != a.url).toList();
@@ -1291,46 +1360,25 @@ class _HomeState extends State<HomePage> {
     if (t.contains('medium.com') || t.startsWith('http')) read();
   }
 
-  Article sample(Map<String, dynamic> s) => Article(
-      url: 'sample://${s['id']}',
-      title: s['title'],
-      subtitle: s['subtitle'],
-      author: s['author'],
-      source: 'sample',
-      readTime: s['readTime'],
-      wordCount: s['wordCount'],
-      blocks: htmlToBlocks(s['html']));
-
   @override
   Widget build(BuildContext context) {
     final pages = [_home(), _savedPage(), _notesPage(), const SettingsPage()];
     return Scaffold(
       body: CornerMarks(child: Stack(children: [
         const Positioned.fill(child: SwissBackdrop()),
-        SafeArea(child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 340),
-        reverseDuration: const Duration(milliseconds: 280),
-        switchInCurve: swipeCurve, switchOutCurve: swipeCurve,
-        layoutBuilder: (cur, prev) => Stack(children: [...prev, if (cur != null) cur]),
-        transitionBuilder: (child, anim) {
-          final dir = tab >= prevTab ? 1.0 : -1.0;
-          final incoming = (child.key as ValueKey).value == tab;
-          return AnimatedBuilder(animation: anim, builder: (_, __) {
-            final t = anim.value.clamp(0.0, 1.0);
-            final w = MediaQuery.sizeOf(context).width;
-            // incoming glides in from the side, outgoing parallaxes away.
-            // Translate + fade only — no scale, page never distorts.
-            final dx = incoming ? dir * (1 - t) * .30 : -dir * (1 - t) * .14;
-            return Opacity(
-              opacity: t,
-              child: Transform.translate(
-                offset: Offset(dx * w, 0),
-                child: child));
-          });
-        },
-        child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
-      ))])),
-      bottomNavigationBar: _MorphTabBar(tab: tab, onTap: (i)=>setState((){prevTab=tab;tab=i;})),
+        SafeArea(child: PageView(
+          controller: pageCtrl,
+          physics: const PageScrollPhysics(),
+          onPageChanged: (i) {
+            if (!_programmatic && i != tab) {
+              HapticFeedback.selectionClick();
+              setState(() => tab = i);
+            }
+          },
+          children: [for (final pg in pages) _KeepAlive(child: pg)],
+        )),
+      ])),
+      bottomNavigationBar: _MorphTabBar(tab: tab, onTap: goTab),
     );
   }
 
@@ -1368,7 +1416,7 @@ class _HomeState extends State<HomePage> {
                 await Store.setList('history', []);
                 setState(() {});
               },
-              child: const Text('Clear', style: TextStyle(color: orange)))),
+              child: Text('Clear', style: TextStyle(color: orange)))),
         const SizedBox(height: 2),
         for (final e in h.take(10))
           _ArticleRow(
@@ -1379,12 +1427,6 @@ class _HomeState extends State<HomePage> {
                   Article.fromJson(Map<String, dynamic>.from(e['article'])))),
         const SizedBox(height: 28),
       ],
-      const SectionHead('02', 'Try a sample'),
-      for (final s in sampleData)
-        _ArticleRow(
-            title: s['title'],
-            sub: '${s['author']} · ${s['readTime']} min',
-            onTap: () => open(sample(s))),
         ])),
     ]);
   }
@@ -1470,7 +1512,7 @@ class _HomeState extends State<HomePage> {
               color: paper,
               borderRadius: BorderRadius.circular(16),
               border:
-                  const Border(left: BorderSide(color: orange, width: 3))),
+                  Border(left: BorderSide(color: orange, width: 3))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(n['title'] ?? '',
                 style: const TextStyle(
@@ -1497,7 +1539,7 @@ class _ArticleRow extends StatelessWidget {
         Positioned(right: -8, top: -8, child: Container(width: 30, height: 30,
           decoration: BoxDecoration(shape: BoxShape.circle,
               border: Border.all(color: orange.withValues(alpha: .7), width: 2)))),
-        Text(title.isEmpty ? 'ম' : title.characters.first,
+        Text(title.isEmpty ? 'P' : title.characters.first,
             style: const TextStyle(color: cream, fontSize: 24,
                 fontWeight: FontWeight.w800)),
       ]));
@@ -1563,7 +1605,9 @@ class _ReaderState extends State<ReaderPage> {
   double fontSize = 19;
   double lineHeight = 1.8;
   ReadTheme theme = ReadTheme.light;
-  bool serif = true;
+  String fontName = 'Serif';
+  double margin = 26;
+  bool justify = false;
   final scroll = ScrollController();
   double progress = 0;
   String selectedText = '';
@@ -1669,7 +1713,10 @@ class _ReaderState extends State<ReaderPage> {
     fontSize = Store.p.getDouble('fontSize') ?? 19;
     lineHeight = Store.p.getDouble('lineHeight') ?? 1.8;
     theme = ReadTheme.values[Store.p.getInt('theme') ?? 0];
-    serif = Store.p.getBool('serif') ?? true;
+fontName = Store.p.getString('readFont') ??
+        ((Store.p.getBool('serif') ?? true) ? 'Serif' : 'Sans');
+    margin = Store.p.getDouble('margin') ?? 26;
+    justify = Store.p.getBool('justify') ?? false;
     scroll.addListener(() {
       if (scroll.hasClients && scroll.position.maxScrollExtent > 0) {
         final pr = (scroll.offset / scroll.position.maxScrollExtent).clamp(0.0, 1.0);
@@ -1715,7 +1762,7 @@ class _ReaderState extends State<ReaderPage> {
                 contentPadding: EdgeInsets.only(
                     left: b.kind == 'h2' ? 0 : 18, right: 0),
                 leading: Container(width: 8, height: 8,
-                    decoration: const BoxDecoration(color: orange, shape: BoxShape.circle)),
+                    decoration: BoxDecoration(color: orange, shape: BoxShape.circle)),
                 title: Text(b.text, style: TextStyle(
                     fontWeight: b.kind == 'h2' ? FontWeight.w800 : FontWeight.w600,
                     color: espresso, height: 1.35)),
@@ -1811,7 +1858,7 @@ class _ReaderState extends State<ReaderPage> {
         if (a.subtitle != null)
           pw.Text(a.subtitle!, style: const pw.TextStyle(fontSize: 13)),
         pw.SizedBox(height: 8),
-        pw.Text('${a.author ?? ''} · ${a.readTime} min read · via MuktoPath',
+        pw.Text('${a.author ?? ''} · ${a.readTime} min read · via Path',
             style: const pw.TextStyle(fontSize: 10)),
         pw.SizedBox(height: 16),
         for (final b in a.blocks)
@@ -1937,26 +1984,74 @@ class _ReaderState extends State<ReaderPage> {
                             ]))),
                 ]),
                 const SizedBox(height: 14),
+                const Text('Font', style: TextStyle(color: espresso)),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final f in readFonts)
+                    ChoiceChip(
+                        label: Text(f.$1,
+                            style: TextStyle(fontFamily: f.$2, fontSize: 15)),
+                        selected: fontName == f.$1,
+                        selectedColor: orange.withValues(alpha: .25),
+                        onSelected: (_) => setS(() => setState(() {
+                              fontName = f.$1;
+                              Store.p.setString('readFont', f.$1);
+                            }))),
+                ]),
+                const SizedBox(height: 16),
                 Row(children: [
-                  const Text('Font', style: TextStyle(color: espresso)),
+                  const Text('Margins', style: TextStyle(color: espresso)),
                   const Spacer(),
-                  ChoiceChip(
-                      label: const Text('Serif'),
-                      selected: serif,
-                      selectedColor: orange.withValues(alpha: .25),
-                      onSelected: (_) => setS(() => setState(() {
-                            serif = true;
-                            Store.p.setBool('serif', true);
+                  for (final (label, v) in [
+                    ('Wide', 18.0),
+                    ('Normal', 26.0),
+                    ('Narrow', 38.0)
+                  ])
+                    Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: ChoiceChip(
+                            label: Text(label),
+                            selected: margin == v,
+                            selectedColor: orange.withValues(alpha: .25),
+                            onSelected: (_) => setS(() => setState(() {
+                                  margin = v;
+                                  Store.p.setDouble('margin', v);
+                                })))),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  const Text('Justify text', style: TextStyle(color: espresso)),
+                  const Spacer(),
+                  Switch(
+                      value: justify,
+                      activeThumbColor: orange,
+                      onChanged: (v) => setS(() => setState(() {
+                            justify = v;
+                            Store.p.setBool('justify', v);
                           }))),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                      label: const Text('Sans'),
-                      selected: !serif,
-                      selectedColor: orange.withValues(alpha: .25),
-                      onSelected: (_) => setS(() => setState(() {
-                            serif = false;
-                            Store.p.setBool('serif', false);
-                          }))),
+                ]),
+                const SizedBox(height: 8),
+                const Text('Accent', style: TextStyle(color: espresso)),
+                const SizedBox(height: 10),
+                Wrap(spacing: 12, children: [
+                  for (int i = 0; i < accentChoices.length; i++)
+                    Press(
+                        onTap: () => setS(() {
+                              accentNotifier.value = accentChoices[i].$2;
+                              Store.p.setInt('accent', i);
+                            }),
+                        child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                                color: accentChoices[i].$2,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: accentNotifier.value ==
+                                            accentChoices[i].$2
+                                        ? espresso
+                                        : Colors.transparent,
+                                    width: 3)))),
                 ]),
               ]),
         ),
@@ -1970,7 +2065,7 @@ class _ReaderState extends State<ReaderPage> {
         height: lineHeight,
         letterSpacing: .1,
         color: ink,
-        fontFamily: serif ? 'serif' : null);
+        fontFamily: fontFamilyOf(fontName));
     switch (b.kind) {
       case 'h2':
         return Padding(key: headingKeys.putIfAbsent(index, () => GlobalKey()),
@@ -1995,7 +2090,7 @@ class _ReaderState extends State<ReaderPage> {
         return Container(
             margin: const EdgeInsets.symmetric(vertical: 14),
             padding: const EdgeInsets.only(left: 16),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
                 border: Border(left: BorderSide(color: orange, width: 3))),
             child: Text.rich(richSpan(b.text, base.copyWith(fontStyle: FontStyle.italic))));
       case 'li':
@@ -2049,7 +2144,8 @@ class _ReaderState extends State<ReaderPage> {
         }
         return Padding(
             padding: const EdgeInsets.only(bottom: 18),
-            child: Text.rich(richSpan(b.text, base)));
+            child: Text.rich(richSpan(b.text, base),
+                textAlign: justify ? TextAlign.justify : TextAlign.start));
     }
   }
 
@@ -2063,7 +2159,7 @@ class _ReaderState extends State<ReaderPage> {
         foregroundColor: ink,
         elevation: 0,
         title:
-            const Text('মুক্তপাঠ', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text('Path', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
               icon: AnimatedSwitcher(duration: dStd, switchInCurve: spring, switchOutCurve: easeIn,
@@ -2134,7 +2230,7 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
         child: ListView(
         physics: const BouncingScrollPhysics(),
         controller: scroll,
-        padding: const EdgeInsets.fromLTRB(26, 22, 26, 96),
+        padding: EdgeInsets.fromLTRB(margin, 22, margin, 96),
         children: [
           Text(a.title,
               style: TextStyle(
@@ -2143,7 +2239,7 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
                   letterSpacing: -.6,
                   fontWeight: FontWeight.w800,
                   color: ink,
-                  fontFamily: serif ? 'serif' : null)),
+                  fontFamily: fontFamilyOf(fontName))),
           if (a.subtitle != null && a.subtitle!.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(a.subtitle!,
@@ -2179,7 +2275,7 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
             Container(width: 44, height: 2, color: orange),
             const SizedBox(width: 8),
             Container(width: 8, height: 8,
-                decoration: const BoxDecoration(color: orange, shape: BoxShape.circle)),
+                decoration: BoxDecoration(color: orange, shape: BoxShape.circle)),
             const SizedBox(width: 8),
             Expanded(child: Container(height: 1, color: ink.withValues(alpha: .14))),
           ]),
@@ -2191,7 +2287,7 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
           const SizedBox(height: 32),
           const Center(child: LogoMark(size: 36)),
           const SizedBox(height: 10),
-          Text('Read wall-free with মুক্তপাঠ',
+          Text('Read wall-free with Path',
               textAlign: TextAlign.center,
               style: TextStyle(color: ink.withValues(alpha: .55), fontSize: 13)),
         ],
@@ -2222,9 +2318,13 @@ class SettingsPage extends StatefulWidget {
 class _SettingsState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
+    final fontName = Store.p.getString('readFont') ?? 'Serif';
+    final themeIdx = Store.p.getInt('theme') ?? 0;
+    final accentIdx = Store.p.getInt('accent') ?? 0;
+    final fontSize = Store.p.getDouble('fontSize') ?? 19;
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
       const PageHead('MAKE IT YOURS', 'Settings',
-          'Your name, your data, how unlocking works.'),
+          'Fonts, colours and reading comfort.'),
       const SizedBox(height: 28),
       TextFormField(
         initialValue: Store.p.getString('name') ?? '',
@@ -2232,12 +2332,106 @@ class _SettingsState extends State<SettingsPage> {
             labelText: 'Your name', border: OutlineInputBorder()),
         onChanged: (v) => Store.p.setString('name', v),
       ),
+      const SizedBox(height: 32),
+      const SectionHead('01', 'Reading font'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final f in readFonts)
+          ChoiceChip(
+              label: Text(f.$1,
+                  style: TextStyle(fontFamily: f.$2, fontSize: 16)),
+              selected: fontName == f.$1,
+              selectedColor: orange.withValues(alpha: .25),
+              onSelected: (_) => setState(
+                  () => Store.p.setString('readFont', f.$1))),
+      ]),
+      const SizedBox(height: 14),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: paper,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: espresso.withValues(alpha: .08))),
+        child: Text('The quick brown fox reads at dawn, wall-free.',
+            style: TextStyle(
+                fontFamily: fontFamilyOf(fontName),
+                fontSize: fontSize, height: 1.6, color: espresso)),
+      ),
       const SizedBox(height: 28),
-      const SectionHead('01', 'How unlocking works'),
-      const Text(
-          'Same chain as the website, now on your phone: crawler view → Freedium mirror → direct → Freedium. No server needed — your phone fetches directly, so there is no CORS wall. Some articles may still be blocked by the publisher or rate limits; try again in a minute.',
-          style: TextStyle(height: 1.65, color: muted)),
+      const SectionHead('02', 'Accent colour'),
+      Wrap(spacing: 14, runSpacing: 10, children: [
+        for (int i = 0; i < accentChoices.length; i++)
+          Press(
+              onTap: () => setState(() {
+                    accentNotifier.value = accentChoices[i].$2;
+                    Store.p.setInt('accent', i);
+                  }),
+              child: Column(children: [
+                Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                        color: accentChoices[i].$2,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: accentIdx == i
+                                ? espresso
+                                : Colors.transparent,
+                            width: 3))),
+                const SizedBox(height: 5),
+                Text(accentChoices[i].$1,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700,
+                        color: espresso)),
+              ])),
+      ]),
       const SizedBox(height: 28),
+      const SectionHead('03', 'Reading theme'),
+      Row(children: [
+        for (final (label, idx, c) in [
+          ('Light', 0, paper),
+          ('Sepia', 1, sepiaBg),
+          ('Dark', 2, darkBg),
+        ])
+          Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Press(
+                  onTap: () =>
+                      setState(() => Store.p.setInt('theme', idx)),
+                  child: Column(children: [
+                    Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: themeIdx == idx
+                                    ? orange
+                                    : espresso.withValues(alpha: .2),
+                                width: themeIdx == idx ? 3 : 1))),
+                    const SizedBox(height: 5),
+                    Text(label,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700,
+                            color: espresso)),
+                  ]))),
+      ]),
+      const SizedBox(height: 28),
+      const SectionHead('04', 'Text size'),
+      Row(children: [
+        const Icon(Icons.text_decrease, color: muted),
+        Expanded(child: Slider(
+            value: fontSize, min: 15, max: 26, divisions: 11,
+            activeColor: orange,
+            onChanged: (v) =>
+                setState(() => Store.p.setDouble('fontSize', v)))),
+        const Icon(Icons.text_increase, color: muted),
+        const SizedBox(width: 8),
+        Text('${fontSize.round()}',
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+      ]),
+      const SizedBox(height: 28),
+      const SectionHead('05', 'Your data'),
       OutlinedButton.icon(
         onPressed: () async {
           await Store.setList('history', []);
@@ -2245,7 +2439,7 @@ class _SettingsState extends State<SettingsPage> {
           await Store.setList('notes', []);
           await Store.setList('highlights', []);
           if (mounted) {
-showSuccess(context, 'All reading data cleared');
+            showSuccess(context, 'All reading data cleared');
           }
         },
         icon: const Icon(Icons.delete_outline, color: Color(0xFFA8321F)),
@@ -2256,7 +2450,7 @@ showSuccess(context, 'All reading data cleared');
       const Row(children: [
         LogoMark(size: 36),
         SizedBox(width: 12),
-        Text('মুক্তপাঠ MuktoPath v2.4\nRead freely, every time.',
+        Text('Path v2.5\nRead freely, every time.',
             style: TextStyle(color: muted, height: 1.5)),
       ]),
     ]);
