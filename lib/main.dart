@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -76,82 +75,65 @@ class _ShimmerState extends State<ShimmerBox> with SingleTickerProviderStateMixi
        colors:[paper,cream,paper]))));}
 
 
-// ---- Facebook slide + jelly spring ----
-// FB: new page slides in full-width from the right, old page parallaxes
-// left ~28% and dims, shadow on the leading edge. Jelly: easeOutBack
-// overshoot settle + squash-stretch (scaleX/scaleY) while moving.
-class JellyCurve extends Curve {
-  const JellyCurve([this.s = 0.9]);
-  final double s;
-  @override
-  double transformInternal(double t) {
-    final u = t - 1;
-    return 1 + (s + 1) * u * u * u + s * u * u; // easeOutBack, overshoots >1
-  }
-}
-const jelly = JellyCurve();
+// ---- Smooth side swipe page transition ----
+// Clean horizontal slide only: new page glides in from the right,
+// old page parallaxes left a little and dims, soft shadow on the
+// leading edge. No scale, no squash, no overshoot — the page never
+// distorts, it just swipes.
+const swipeCurve = Cubic(0.32, 0.72, 0.0, 1.0); // iOS-like glide
 
-class JellyFbTransitionsBuilder extends PageTransitionsBuilder {
-  const JellyFbTransitionsBuilder();
+class SwipeTransitionsBuilder extends PageTransitionsBuilder {
+  const SwipeTransitionsBuilder();
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context,
       Animation<double> animation, Animation<double> secondaryAnimation,
       Widget child) =>
-      _JellyFb(animation: animation, secondary: secondaryAnimation, child: child);
+      _SwipePage(animation: animation, secondary: secondaryAnimation, child: child);
 }
 
-class _JellyFb extends StatelessWidget {
+class _SwipePage extends StatelessWidget {
   final Animation<double> animation, secondary;
   final Widget child;
-  const _JellyFb({required this.animation, required this.secondary, required this.child});
+  const _SwipePage({required this.animation, required this.secondary, required this.child});
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: Listenable.merge([animation, secondary]),
         builder: (_, __) {
-          final t = animation.value.clamp(0.0, 1.0);
-          final sec = secondary.value.clamp(0.0, 1.0);
-          final j = jelly.transform(t); // >1 briefly = overshoot past rest
-          // incoming: full-width slide from right (FB), tiny overshoot left
-          final dxIn = 1 - j;
-          // outgoing (when covered): FB parallax left + dim
-          final dxOut = -0.28 * easeOut.transform(sec);
-          final stretch = math.sin(math.pi * t); // peak mid-flight
-          final squash = (j - 1).clamp(-0.06, 0.06); // settle wobble
-          final scaleX = 1 + 0.022 * stretch - squash * 0.55;
-          final scaleY = 1 - 0.014 * stretch + squash * 0.4;
+          final t = swipeCurve.transform(animation.value.clamp(0.0, 1.0));
+          final sec = swipeCurve.transform(secondary.value.clamp(0.0, 1.0));
           final w = MediaQuery.sizeOf(context).width;
+          // incoming: full-width slide from the right; covered: parallax left
+          final dx = (1 - t) - 0.25 * sec;
           return Stack(children: [
-            Transform(
-              alignment: Alignment.centerLeft,
-              transform: Matrix4.identity()
-                ..translateByDouble((dxIn + dxOut) * w, 0, 0, 1)
-                ..scaleByDouble(scaleX, scaleY, 1, 1),
+            Transform.translate(
+              offset: Offset(dx * w, 0),
               child: child,
             ),
-            // leading-edge shadow while sliding (FB)
+            // soft shadow on the leading edge while sliding
             if (t > 0 && t < 1)
               Positioned(
-                left: dxIn * w - 26, top: 0, bottom: 0, width: 26,
+                left: (1 - t) * w - 28, top: 0, bottom: 0, width: 28,
                 child: IgnorePointer(child: DecoratedBox(
                   decoration: BoxDecoration(gradient: LinearGradient(
-                    colors: [Colors.black.withValues(alpha: 0), Colors.black.withValues(alpha: .16)])),
+                    colors: [Colors.black.withValues(alpha: 0),
+                             Colors.black.withValues(alpha: .14)])),
                 )),
               ),
             // dim when another page covers this one
             if (sec > 0)
               Positioned.fill(child: IgnorePointer(
-                child: ColoredBox(color: Colors.black.withValues(alpha: .18 * sec)))),
+                child: ColoredBox(color: Colors.black.withValues(alpha: .16 * sec)))),
           ]);
         },
       );
 }
 
 PageRoute<T> springRoute<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 400),
-      reverseTransitionDuration: const Duration(milliseconds: 340),
+      transitionDuration: const Duration(milliseconds: 360),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (_, __, ___) => page,
       transitionsBuilder: (_, a, sec, child) =>
-          _JellyFb(animation: a, secondary: sec, child: child),
+          _SwipePage(animation: a, secondary: sec, child: child),
     );
 
 // ---- Visual elements: Swiss grid, dots, ghost type, shapes ----
@@ -331,8 +313,8 @@ class _AppState extends State<MuktoPathApp> {
           colorScheme: ColorScheme.fromSeed(seedColor: orange, surface: paper),
           fontFamily: 'serif',
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: JellyFbTransitionsBuilder(),
-            TargetPlatform.iOS: JellyFbTransitionsBuilder(),
+            TargetPlatform.android: SwipeTransitionsBuilder(),
+            TargetPlatform.iOS: SwipeTransitionsBuilder(),
           }),
         ),
         home: ready
@@ -380,6 +362,37 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(_) => false;
 }
 
+// Home hero logo: English "MuktoPath" in a tall condensed face,
+// full screen width, a quarter of the screen height.
+class TallWordmark extends StatelessWidget {
+  const TallWordmark({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return SizedBox(
+      width: size.width,
+      height: size.height * 0.25,
+      child: const FittedBox(
+        fit: BoxFit.fill,
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: 'Mukto', style: TextStyle(color: espresso)),
+            TextSpan(text: 'Path', style: TextStyle(color: orange)),
+          ]),
+          maxLines: 1,
+          style: TextStyle(
+            fontFamily: 'sans-serif-condensed',
+            fontSize: 120,
+            height: 1,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Press extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -405,7 +418,7 @@ class _PressState extends State<Press> {
             curve: spring,
             transformAlignment: Alignment.center,
             transform: Matrix4.identity()
-              ..scaleByDouble(down ? 1.03 : 1.0, down ? .93 : 1.0, 1, 1),
+              ..scaleByDouble(down ? .97 : 1.0, down ? .97 : 1.0, 1, 1),
             child: widget.child),
       );
 }
@@ -472,12 +485,8 @@ class _MorphTabBar extends StatelessWidget{
       child:LayoutBuilder(builder:(_,box){
         final w=box.maxWidth/4;
         return Stack(children:[
-          AnimatedPositioned(duration:const Duration(milliseconds:380),curve:jelly,left:tab*w+6,top:8,width:w-12,height:56,
-            child:TweenAnimationBuilder<double>(key:ValueKey(tab),tween:Tween(begin:1.35,end:1),
-              duration:const Duration(milliseconds:380),curve:jelly,
-              builder:(_,sx,child)=>Transform(alignment:Alignment.center,
-                transform:Matrix4.identity()..scaleByDouble(sx,2-sx>1?1:2-sx,1,1),child:child),
-              child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999))))),
+          AnimatedPositioned(duration:const Duration(milliseconds:340),curve:swipeCurve,left:tab*w+6,top:8,width:w-12,height:56,
+            child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
             child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
               AnimatedScale(scale:tab==i?1.18:1,duration:dStd,curve:spring,
@@ -732,25 +741,23 @@ class _HomeState extends State<HomePage> {
       body: CornerMarks(child: Stack(children: [
         const Positioned.fill(child: SwissBackdrop()),
         SafeArea(child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 400),
-        reverseDuration: const Duration(milliseconds: 300),
-        switchInCurve: jelly, switchOutCurve: easeIn,
+        duration: const Duration(milliseconds: 340),
+        reverseDuration: const Duration(milliseconds: 280),
+        switchInCurve: swipeCurve, switchOutCurve: swipeCurve,
         layoutBuilder: (cur, prev) => Stack(children: [...prev, if (cur != null) cur]),
         transitionBuilder: (child, anim) {
           final dir = tab >= prevTab ? 1.0 : -1.0;
           final incoming = (child.key as ValueKey).value == tab;
           return AnimatedBuilder(animation: anim, builder: (_, __) {
             final t = anim.value.clamp(0.0, 1.0);
-            final j = jelly.transform(t);
-            final dx = incoming ? dir * (1 - j) * .22 : -dir * (1 - t) * .10;
-            final stretch = math.sin(math.pi * t);
+            final w = MediaQuery.sizeOf(context).width;
+            // incoming glides in from the side, outgoing parallaxes away.
+            // Translate + fade only — no scale, page never distorts.
+            final dx = incoming ? dir * (1 - t) * .30 : -dir * (1 - t) * .14;
             return Opacity(
-              opacity: incoming ? t.clamp(0, 1) : (1 - t).clamp(0, 1),
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..translateByDouble(dx * MediaQuery.sizeOf(context).width, 0, 0, 1)
-                  ..scaleByDouble(1 + .02 * stretch, 1 - .012 * stretch, 1, 1),
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(dx * w, 0),
                 child: child));
           });
         },
@@ -762,43 +769,25 @@ class _HomeState extends State<HomePage> {
 
   Widget _home() {
     final h = Store.list('history');
-    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
-      const Row(children: [
-        LogoMark(size: 44),
-        SizedBox(width: 14),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('মুক্তপাঠ',
-              style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: espresso,
-                  height: 1.1)),
-          Text('MUKTOPATH',
-              style: TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 3.2,
-                  color: orange,
-                  fontWeight: FontWeight.w700)),
-        ]),
-      ]),
-      const SizedBox(height: 34),
-      StaggerIn(index:0, child: Row(children: [
+    return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.only(top: 20, bottom: 32), children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Row(children: [
+        const LogoMark(size: 38),
+        const Spacer(),
         Transform.rotate(angle: -.06, child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(color: espresso, borderRadius: BorderRadius.circular(999)),
           child: const Text('WALL-FREE ✦ NO ACCOUNT', style: TextStyle(
               color: cream, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.6)))),
-        const SizedBox(width: 10),
-        Container(width: 34, height: 2, color: orange),
-        const SizedBox(width: 8),
-        const Icon(Icons.auto_stories_outlined, color: orange, size: 19),
       ])),
-      const SizedBox(height: 20),
+      const SizedBox(height: 14),
+      const TallWordmark(),
+      Padding(padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const StaggerIn(index:1, child: Text('Read any Medium\narticle, wall-free.',
           style: TextStyle(
-              fontSize: 43,
-              height: 1.08,
-              letterSpacing: -1.1,
+              fontSize: 34,
+              height: 1.1,
+              letterSpacing: -.8,
               fontWeight: FontWeight.w800,
               color: espresso))),
       const SizedBox(height: 12),
@@ -897,6 +886,7 @@ class _HomeState extends State<HomePage> {
             title: s['title'],
             sub: '${s['author']} · ${s['readTime']} min',
             onTap: () => open(sample(s))),
+        ])),
     ]);
   }
 
@@ -1767,7 +1757,7 @@ showSuccess(context, 'All reading data cleared');
       const Row(children: [
         LogoMark(size: 36),
         SizedBox(width: 12),
-        Text('মুক্তপাঠ MuktoPath v2.2\nRead freely, every time.',
+        Text('মুক্তপাঠ MuktoPath v2.3\nRead freely, every time.',
             style: TextStyle(color: muted, height: 1.5)),
       ]),
     ]);
