@@ -61,24 +61,18 @@ void main() {
     await t.pumpWidget(MaterialApp(
       home: Scaffold(body: DiscoverPage(onOpen: (_) async {})),
     ));
-    // Opening reveal plays, then the motion title sequence.
-    await t.pump(const Duration(milliseconds: 1700));
+    // Minimal opening reveal plays, then the motion title sequence.
+    await t.pump(const Duration(milliseconds: 1300));
     await t.pump(const Duration(milliseconds: 900));
     expect(find.text('Discover'), findsNothing);
     expect(find.text('Read any'), findsOneWidget);
     expect(find.textContaining('very long Medium story'), findsOneWidget);
     expect(find.textContaining('FLUTTER'), findsWidgets);
-    // Feed first: no interest picker inline, search bar present.
+    // Feed first: no interest picker inline, and no search bar on
+    // the homepage — search lives behind the pill nav icon.
     expect(find.text('Technology'), findsNothing);
-    expect(find.text('Search or paste a Medium link'), findsOneWidget);
-    // Scroll: the search bar expands and floats pinned at the top.
-    await t.drag(find.byType(CustomScrollView), const Offset(0, -520));
-    await t.pump(const Duration(milliseconds: 600));
-    expect(
-        t.getTopLeft(find.text('Search or paste a Medium link')).dy,
-        lessThan(70));
-    await t.drag(find.byType(CustomScrollView), const Offset(0, 520));
-    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Search or paste a Medium link'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     // Picker lives behind the Tune feed button on its own page.
     await t.tap(find.byKey(const ValueKey('tuneFeed')));
     await t.pump();
@@ -163,5 +157,76 @@ void main() {
       tops.add(ranked.first.url);
     }
     expect(tops.length, greaterThan(1));
+  });
+
+  test('understandSearchQuery: Banglish natural language', () {
+    final u = understandSearchQuery('kivabe taka income korbo');
+    expect(u.intent, 'how-to');
+    expect(u.topics, contains('Money'));
+    expect(u.tags.map((t) => t.slug),
+        containsAll(['money', 'personal-finance', 'investing']));
+    expect(u.keywords, containsAll(['taka', 'income']));
+    expect(u.keywords, isNot(contains('kivabe')));
+  });
+
+  test('understandSearchQuery: English + topic expansion', () {
+    final u = understandSearchQuery('how to stop procrastinating');
+    expect(u.intent, 'how-to');
+    expect(u.topics, contains('Productivity'));
+    expect(u.tags.map((t) => t.slug), contains('productivity'));
+
+    final v = understandSearchQuery('mon kharap lagle ki korbo');
+    expect(v.topics, contains('Mental health'));
+    expect(v.tags.map((t) => t.slug), contains('mental-health'));
+
+    final w = understandSearchQuery('flutter state management');
+    expect(w.topics, contains('Flutter'));
+    expect(w.tags.map((t) => t.slug),
+        containsAll(['flutter', 'state-management']));
+  });
+
+  test('rankSearchResults: relevance beats recency', () {
+    FeedItem item(String title, String slug, int hoursAgo,
+            {List<String> cats = const []}) =>
+        FeedItem(
+          title: title,
+          url: 'https://medium.com/@a/${title.hashCode}',
+          interest: 'Money',
+          interestSlug: slug,
+          excerpt: 'Some excerpt.',
+          categories: cats,
+          publishedAt: DateTime.now().subtract(Duration(hours: hoursAgo)),
+        );
+    final u = understandSearchQuery('kivabe taka income korbo');
+    final ranked = rankSearchResults([
+      item('Random new story about cats', 'technology', 1),
+      item('How to earn income and save money', 'money', 200,
+          cats: ['money', 'personal-finance']),
+      item('Income ideas', 'money', 50),
+    ], u);
+    expect(ranked.first.title, 'How to earn income and save money');
+    expect(ranked.last.title, 'Random new story about cats');
+  });
+
+  testWidgets('Search page: field, examples, understood topics',
+      (t) async {
+    Store.p = Prefs({});
+    t.view.physicalSize = const Size(360, 760);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(body: SearchPage(onOpen: (_) async {})),
+    ));
+    await t.pump();
+    expect(find.text('Search or paste a Medium link'), findsOneWidget);
+    expect(find.text('kivabe taka income korbo'), findsOneWidget);
+    // Tapping an example understands it (network is mocked in tests,
+    // so results may be empty, but the understood chips must show).
+    await t.tap(find.text('kivabe taka income korbo'));
+    await t.pump();
+    expect(find.text('Bujhlam:'), findsOneWidget);
+    expect(find.text('Money'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+    expect(t.takeException(), isNull);
   });
 }

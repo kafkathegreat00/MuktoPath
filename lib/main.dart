@@ -249,13 +249,12 @@ PageRoute<T> springRoute<T>(Widget page) => PageRouteBuilder<T>(
           _SwipePage(animation: a, secondary: sec, child: child),
     );
 
-// ---- Visual elements: Swiss grid, dots, ghost type, shapes ----
+// ---- Visual elements: ghost type, shapes (no dot grid) ----
 class SwissBackdrop extends StatelessWidget {
   final String ghost;
   SwissBackdrop({super.key, this.ghost = 'Path'});
   @override
   Widget build(BuildContext context) => IgnorePointer(child: Stack(children: [
-        Positioned.fill(child: CustomPaint(painter: _GridPainter())),
         Positioned(right: -28, top: 64,
           child: Text(ghost, style: TextStyle(fontSize: 150, height: 1,
               fontWeight: FontWeight.w800,
@@ -266,27 +265,7 @@ class SwissBackdrop extends StatelessWidget {
           child: Container(width: 84, height: 84,
             decoration: BoxDecoration(shape: BoxShape.circle,
               border: Border.all(color: orange.withValues(alpha: .16), width: 2)))),
-        Positioned(right: 34, top: 128,
-          child: Container(width: 9, height: 9,
-            decoration: BoxDecoration(
-                color: orange.withValues(alpha: .45),
-                shape: BoxShape.circle))),
       ]));
-}
-class _GridPainter extends CustomPainter {
-  @override
-  void paint(Canvas c, Size s) {
-    final dot = Paint()..color = espresso.withValues(alpha: .10);
-    for (double x = 24; x < s.width; x += 28) {
-      for (double y = 24; y < s.height; y += 28) {
-        c.drawCircle(Offset(x, y), 1.1, dot);
-      }
-    }
-    final line = Paint()..color = espresso.withValues(alpha: .05)..strokeWidth = 1;
-    c.drawLine(Offset(s.width * .72, 0), Offset(s.width * .72, s.height), line);
-  }
-  @override
-  bool shouldRepaint(_) => false;
 }
 
 class SectionHead extends StatelessWidget {
@@ -1317,6 +1296,7 @@ class _MorphTabBar extends StatelessWidget{
   const _MorphTabBar({required this.tab,required this.onTap});
   @override Widget build(BuildContext context){
     const items=[(AnimIconKind.compass,'Discover'),
+      (AnimIconKind.search,'Search'),
       (AnimIconKind.bookmark,'Saved'),
       (AnimIconKind.note,'Notes'),
       (AnimIconKind.gear,'Settings')];
@@ -1400,9 +1380,9 @@ class _OnboardingState extends State<OnboardingPage>{
       onPageChanged:(i)=>setState(()=>step=i),children:[
       pageWrap(0,Icons.menu_book,'Read wall-free.','Paste any Medium link. Path opens the whole story — no paywall, no clutter, just the words.',
         Text('Swipe to see how it works →',style:TextStyle(color:orange,fontWeight:FontWeight.w700))),
-      pageWrap(1,Icons.link,'Search. Paste. Read.','Discover is home: search a topic, or paste a Medium link in the same bar and it opens straight in the reader.',
+      pageWrap(1,Icons.link,'Search. Paste. Read.','Discover is home. Tap the search icon in the pill below: ask in plain words, or paste a Medium link and it opens straight in the reader.',
         Column(children:[checkRow(checked1,'I copied an article link',()=>setState(()=>checked1=!checked1)),
-          checkRow(checked2,'I know where the search bar is',()=>setState(()=>checked2=!checked2)),
+          checkRow(checked2,'I know where the search icon is',()=>setState(()=>checked2=!checked2)),
           checkRow(checked3,'Reading should be wall-free',()=>setState(()=>checked3=!checked3))])),
       pageWrap(2,Icons.tune,'Make it yours.','Your name and reading theme. You can change everything later in Settings and the reader.',
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1505,7 +1485,7 @@ class _HomeState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [DiscoverPage(onOpen: open), _savedPage(), _notesPage(), const SettingsPage()];
+    final pages = [DiscoverPage(onOpen: open), SearchPage(onOpen: open), _savedPage(), _notesPage(), const SettingsPage()];
     return Scaffold(
       // No bottomNavigationBar: the pill floats over the content with a
       // transparent surround, and pages scroll underneath it.
@@ -1795,532 +1775,40 @@ bool looksLikeLink(String raw) {
   return RegExp(r'^[\w-]+(\.[\w-]+)+/.+').hasMatch(v);
 }
 
-class DiscoverPage extends StatefulWidget {
-  final Future<void> Function(Article) onOpen;
-  const DiscoverPage({super.key, required this.onOpen});
-  @override
-  State<DiscoverPage> createState() => _DiscoverState();
+String feedWhen(DateTime? d) {
+  if (d == null) return '';
+  final diff = DateTime.now().difference(d.toLocal());
+  if (diff.inMinutes < 60) return '${diff.inMinutes.clamp(1, 59)}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 30) return '${diff.inDays}d ago';
+  return '${d.day}/${d.month}/${d.year}';
 }
 
-class _DiscoverState extends State<DiscoverPage> {
-  final searchCtrl = TextEditingController();
-  final selected = <String>{};
-  final custom = <(String, String)>[]; // (label, slug)
-  List<FeedItem> items = [];
-  String? filterSlug; // null = All
-  bool loading = true;
-  String? error;
-  String? openingUrl;
-  String? savingUrl;
-  Timer? _debounce;
-  // Search: query non-empty swaps the feed for search results.
-  String query = '';
-  List<FeedItem> searchResults = [];
-  bool searching = false;
-  String? searchError;
-  bool openingLink = false;
-  int _lastSearchLen = 0;
-  int _refreshCount = 0;
 
-  List<(String, String)> get allInterests => [...builtinInterests, ...custom];
-  String labelOf(String slug) => allInterests
-      .firstWhere((i) => i.$2 == slug, orElse: () => (slug, slug)).$1;
-  List<({String label, String slug})> get selectedRecords => [
-        for (final s in selected) (label: labelOf(s), slug: s),
-      ];
-  List<FeedItem> get visible => filterSlug == null
-      ? items
-      : items.where((i) => i.interestSlug == filterSlug).toList();
-
+/// Shared feed card for Discover and Search.
+class FeedCard extends StatelessWidget {
+  final FeedItem item;
+  final int index;
+  final bool opening, saving, saved;
+  final VoidCallback onTap, onSave;
+  const FeedCard({super.key, required this.item, required this.index,
+      this.opening = false, this.saving = false, this.saved = false,
+      required this.onTap, required this.onSave});
   @override
-  void initState() {
-    super.initState();
-    for (final s in Store.p.getStringList('customInterests') ?? []) {
-      final parts = s.split('|');
-      if (parts.length == 2) custom.add((parts[0], parts[1]));
-    }
-    final saved = Store.p.getStringList('interests');
-    if (saved == null) {
-      // First time: start with a small set; the feed shows straight
-      // away. Interests are tuned from the separate Tune page.
-      selected.addAll(['technology', 'artificial-intelligence', 'design']);
-      _saveInterests();
-    } else {
-      selected.addAll(saved);
-    }
-    // Show the cached feed instantly, then refresh in the background.
-    items = Store.list('discoverCache').map(FeedItem.fromJson).toList();
-    if (items.isNotEmpty) loading = false;
-    refresh();
-  }
-
-  @override
-  void dispose() {
-    searchCtrl.dispose();
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  void _saveInterests() =>
-      Store.p.setStringList('interests', selected.toList());
-  void _saveCustom() => Store.p.setStringList(
-      'customInterests', [for (final c in custom) '${c.$1}|${c.$2}']);
-
-  Future<void> refresh() async {
-    if (selected.isEmpty) {
-      setState(() { items = []; loading = false; error = null; });
-      return;
-    }
-    setState(() { loading = true; error = null; });
-    try {
-      // Every refresh brings new content: fetchTagFeed cache-busts, and
-      // ranking puts unseen/new stories first while already-shown or
-      // read ones rotate below in a fresh shuffle.
-      final seenBefore = <String>{
-        ...(Store.p.getStringList('discoverSeen') ?? []),
-        for (final e in Store.list('history')) e['url'] as String? ?? '',
-      }..remove('');
-      final seed = DateTime.now().microsecondsSinceEpoch +
-          (++_refreshCount) * 1000003;
-      final feed = await fetchDiscoverFeed(
-        selectedRecords,
-        seenUrls: seenBefore,
-        seed: seed,
-        previousTopUrl: items.isEmpty ? null : items.first.url,
-      );
-      if (!mounted) return;
-      setState(() { items = feed; loading = false; });
-      await Store.setList(
-          'discoverCache', feed.take(60).map((e) => e.toJson()).toList());
-      // Remember what was shown so the next refresh rotates it down.
-      final shown = <String>[];
-      for (final url in [
-        ...feed.map((e) => e.url),
-        ...(Store.p.getStringList('discoverSeen') ?? []),
-      ]) {
-        if (!shown.contains(url)) shown.add(url);
-        if (shown.length >= 400) break;
-      }
-      await Store.p.setStringList('discoverSeen', shown);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        loading = false;
-        error = items.isEmpty
-            ? e.toString().replaceFirst('Exception: ', '')
-            : null;
-      });
-      if (items.isNotEmpty) showSuccess(context, 'Feed refresh holo na');
-    }
-  }
-
-  void _scheduleRefresh() {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 650), refresh);
-  }
-
-  void toggleInterest(String slug) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (selected.contains(slug)) {
-        selected.remove(slug);
-        if (filterSlug == slug) filterSlug = null;
-      } else {
-        selected.add(slug);
-      }
-    });
-    _saveInterests();
-    _scheduleRefresh();
-  }
-
-  /// Returns (ok, message) for the Tune page to toast.
-  Future<(bool, String)> addCustom(String rawLabel) async {
-    final label = rawLabel.trim();
-    final slug = slugifyInterest(label);
-    if (slug.length < 2) {
-      return (false, 'Interest er nam ta likho age');
-    }
-    if (allInterests.any((i) => i.$2 == slug)) {
-      if (!selected.contains(slug)) toggleInterest(slug);
-      return (true, '${labelOf(slug)} already ache, select kore dilam');
-    }
-    try {
-      // Validate against Medium first so a made-up tag does not leave
-      // the user staring at an empty feed.
-      await fetchTagFeed(label, slug);
-      if (!mounted) return (false, '');
-      setState(() {
-        custom.add((label, slug));
-        selected.add(slug);
-      });
-      _saveCustom();
-      _saveInterests();
-      refresh();
-      return (true, '$label add hoise');
-    } catch (_) {
-      return (false, 'Medium e "$label" name e tag pelam na');
-    }
-  }
-
-  void removeCustom(String slug) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      custom.removeWhere((c) => c.$2 == slug);
-      selected.remove(slug);
-      if (filterSlug == slug) filterSlug = null;
-    });
-    _saveCustom();
-    _saveInterests();
-    _scheduleRefresh();
-  }
-
-  /// The algorithm/interest picker lives on its own page, opened
-  /// from the Tune button — never inline at the top of Discover.
-  void openTune() {
-    Navigator.push(context, springRoute(InterestTunePage(
-      selected: selected,
-      custom: custom,
-      onToggle: toggleInterest,
-      onAddCustom: addCustom,
-      onRemoveCustom: removeCustom,
-    ))).then((_) { if (mounted) setState(() {}); });
-  }
-
-  void clearSearch() => setState(() {
-        query = '';
-        searchCtrl.clear();
-        _lastSearchLen = 0;
-        searchResults = [];
-        searchError = null;
-        searching = false;
-      });
-
-  /// One field, two jobs: a pasted Medium link opens in the reader,
-  /// anything else searches.
-  void submitSearch(String raw) {
-    final v = raw.trim();
-    if (v.isEmpty) return;
-    if (looksLikeLink(v)) {
-      openLink(v);
-    } else {
-      runSearch(v);
-    }
-  }
-
-  Future<void> openLink(String raw) async {
-    if (openingLink) return;
-    var url = raw.trim();
-    if (!url.startsWith('http')) url = 'https://$url';
-    FocusScope.of(context).unfocus();
-    setState(() => openingLink = true);
-    try {
-      final a = await fetchArticle(url);
-      if (!mounted) return;
-      setState(() => openingLink = false);
-      clearSearch();
-      await widget.onOpen(a);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => openingLink = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.toString().replaceFirst('Exception: ', '')),
-        behavior: SnackBarBehavior.floating,
-      ));
-    }
-  }
-
-  /// Article search: Medium tag feeds for the query (full phrase,
-  /// then its words) merged with matches from the current feed.
-  Future<void> runSearch(String raw) async {
-    final q = raw.trim();
-    if (q.length < 2) {
-      showSuccess(context, 'Search er word ta likho age');
-      return;
-    }
-    setState(() {
-      query = q;
-      searching = true;
-      searchError = null;
-      searchResults = [];
-    });
-    final lower = q.toLowerCase();
-    final local = items.where((i) =>
-        i.title.toLowerCase().contains(lower) ||
-        (i.excerpt ?? '').toLowerCase().contains(lower) ||
-        (i.author ?? '').toLowerCase().contains(lower)).toList();
-    final slugs = <String>{slugifyInterest(q)};
-    for (final w in lower.split(RegExp(r'[^a-z0-9]+'))) {
-      if (w.length > 3) slugs.add(w);
-      if (slugs.length >= 3) break;
-    }
-    final fetched = await Future.wait(slugs.map((slug) async {
-      try {
-        return await fetchTagFeed(q, slug);
-      } catch (_) {
-        return <FeedItem>[];
-      }
-    }));
-    if (!mounted || query != q) return;
-    final seen = <String>{};
-    final merged = <FeedItem>[];
-    for (final list in [...fetched, local]) {
-      for (final item in list) {
-        if (seen.add(item.url)) merged.add(item);
-      }
-    }
-    // Title matches first, then newest.
-    merged.sort((a, b) {
-      final at = a.title.toLowerCase().contains(lower) ? 0 : 1;
-      final bt = b.title.toLowerCase().contains(lower) ? 0 : 1;
-      if (at != bt) return at - bt;
-      final da = a.publishedAt, db = b.publishedAt;
-      if (da == null && db == null) return 0;
-      if (da == null) return 1;
-      if (db == null) return -1;
-      return db.compareTo(da);
-    });
-    setState(() {
-      searching = false;
-      searchResults = merged;
-      searchError = merged.isEmpty
-          ? '"$q" diye kichu pelam na. Onno word ba topic try koro.'
-          : null;
-    });
-  }
-
-  Future<void> openItem(FeedItem item) async {
-    if (openingUrl != null) return;
-    setState(() => openingUrl = item.url);
-    try {
-      final a = await fetchArticle(item.url);
-      if (!mounted) return;
-      setState(() => openingUrl = null);
-      await widget.onOpen(a);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => openingUrl = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e.toString().replaceFirst('Exception: ', '')),
-        behavior: SnackBarBehavior.floating,
-      ));
-    }
-  }
-
-  bool isSaved(FeedItem item) =>
-      Store.list('bookmarks').any((e) => e['url'] == item.url);
-
-  Future<void> saveItem(FeedItem item) async {
-    if (savingUrl != null) return;
-    if (isSaved(item)) {
-      showSuccess(context, 'Already Saved e ache');
-      return;
-    }
-    setState(() => savingUrl = item.url);
-    try {
-      final a = await fetchArticle(item.url);
-      final b = Store.list('bookmarks');
-      if (!b.any((e) => e['url'] == a.url)) {
-        b.insert(0, {
-          'url': a.url,
-          'title': a.title,
-          'author': a.author,
-          'heroImage': a.heroImage,
-          'article': a.toJson(),
-        });
-        await Store.setList('bookmarks', b);
-      }
-      if (!mounted) return;
-      setState(() => savingUrl = null);
-      showSuccess(context, 'Saved to your library');
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => savingUrl = null);
-      showSuccess(context, 'Save holo na, abar try koro');
-    }
-  }
-
-  String _when(DateTime? d) {
-    if (d == null) return '';
-    final diff = DateTime.now().difference(d.toLocal());
-    if (diff.inMinutes < 60) return '${diff.inMinutes.clamp(1, 59)}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    if (diff.inDays < 30) return '${diff.inDays}d ago';
-    return '${d.day}/${d.month}/${d.year}';
-  }
-
-  Widget _chip(String label, bool on, VoidCallback onTap,
-      {VoidCallback? onRemove}) {
-    return Press(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: dStd,
-        curve: springSoft,
-        padding: EdgeInsets.fromLTRB(14, 9, onRemove != null ? 8 : 14, 9),
-        decoration: BoxDecoration(
-          color: on ? espresso : paper,
-          borderRadius: BorderRadius.circular(btnRadius),
-          border: Border.all(
-              color: on ? espresso : espresso.withValues(alpha: .14)),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (on) ...[
-            Icon(Icons.check, size: 14, color: orange),
-            const SizedBox(width: 5),
-          ],
-          Text(label,
-              style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: on ? cream : espresso)),
-          if (onRemove != null) ...[
-            const SizedBox(width: 4),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onRemove,
-              child: Padding(
-                padding: const EdgeInsets.all(3),
-                child: Icon(Icons.close,
-                    size: 14, color: on ? cream : muted),
-              ),
-            ),
-          ],
-        ]),
-      ),
-    );
-  }
-
-  /// Search / paste-link bar. [t] is 0 in flow under the title and
-  /// 1 once scrolled up and pinned: the bar expands wider, lifts
-  /// with a deeper shadow and floats at the top, and the Tune
-  /// button folds down to its icon so the field gets the room.
-  Widget _searchBar(double t) {
-    final hPad = 24 - 12 * t;
-    // No background band at all: the bar floats bare over the feed,
-    // content scrolls underneath it. Only the field itself is solid.
-    return Container(
-      height: 92 - 20 * t,
-      padding: EdgeInsets.symmetric(horizontal: hPad),
-      child: Center(child: Row(children: [
-        Expanded(
-          child: Container(
-            height: 52 + 4 * t,
-            decoration: BoxDecoration(
-                color: paper,
-                borderRadius: BorderRadius.circular(
-                    btnRadius > 60 ? 999 : btnRadius + 8),
-                border: Border.all(
-                    color: espresso.withValues(alpha: .12 + .08 * t)),
-                boxShadow: [BoxShadow(
-                    color: espresso.withValues(alpha: .04 + .08 * t),
-                    blurRadius: 12 + 14 * t,
-                    offset: Offset(0, 4 + 6 * t))]),
-            padding: const EdgeInsets.only(left: 16, right: 6),
-            child: Row(children: [
-              AnimIcon(AnimIconKind.search, size: 22, color: orange, active: true),
-              const SizedBox(width: 9),
-              Expanded(
-                child: TextField(
-                  controller: searchCtrl,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: submitSearch,
-                  onChanged: (v) {
-                    // A pasted link arrives in one jump: open it
-                    // straight in the reader, no extra tap.
-                    final pasted = v.length - _lastSearchLen > 12;
-                    _lastSearchLen = v.length;
-                    if (pasted && looksLikeLink(v)) submitSearch(v);
-                    setState(() {});
-                  },
-                  decoration: InputDecoration(
-                    hintText: 'Search or paste a Medium link',
-                    hintStyle: TextStyle(color: muted, fontSize: 14.5),
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
-                  style: TextStyle(color: espresso, fontSize: 15),
-                ),
-              ),
-              if (openingLink)
-                Padding(
-                  padding: const EdgeInsets.all(9),
-                  child: SizedBox(
-                      width: 19, height: 19,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.4, color: orange)),
-                )
-              else if (query.isNotEmpty || searchCtrl.text.isNotEmpty)
-                Press(
-                  onTap: clearSearch,
-                  child: Padding(
-                    padding: EdgeInsets.all(8),
-                    child: AnimIcon(AnimIconKind.close, size: 19, color: muted, active: true),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-        SizedBox(width: 10 - 2 * t),
-        // Separate button: opens the algorithm/interest page.
-        // Folds to icon-only while the bar floats.
-        Press(
-          key: const ValueKey('tuneFeed'),
-          onTap: openTune,
-          child: Container(
-            height: 52 + 4 * t,
-            padding: EdgeInsets.symmetric(horizontal: 16 - 3 * t),
-            decoration: BoxDecoration(
-                color: btnOutline ? paper : espresso,
-                borderRadius: BorderRadius.circular(btnRadius),
-                border: btnOutline
-                    ? Border.all(color: espresso.withValues(alpha: .35), width: 1.4)
-                    : null,
-                boxShadow: [BoxShadow(
-                    color: espresso.withValues(alpha: .10 + .12 * t),
-                    blurRadius: 14 + 16 * t,
-                    offset: Offset(0, 5 + 7 * t))]),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              AnimIcon(AnimIconKind.sliders, size: 20, color: orange, active: true),
-              ClipRect(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: (1 - t).clamp(0.0, 1.0),
-                  child: Opacity(
-                    opacity: (1 - t * 1.6).clamp(0.0, 1.0),
-                    child: Row(
-                        mainAxisSize: MainAxisSize.min, children: [
-                      SizedBox(width: 7),
-                      Text('Tune feed',
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                              color: btnOutline ? espresso : cream,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14)),
-                    ]),
-                  ),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ])),
-    );
-  }
-
   /// Feed card, three styles from Customize:
   /// 0 Editorial — full-bleed image, kicker, big title (default).
   /// 1 Boxed — inset rounded card, border + soft shadow.
   /// 2 Compact — small thumb right, dense text, more stories/screen.
   /// Image height and type scale with the UI size setting.
-  Widget _feedCard(FeedItem item, int index) {
-    final opening = openingUrl == item.url;
-    final saving = savingUrl == item.url;
-    final when = _when(item.publishedAt);
+  Widget build(BuildContext context) {
+  
+  
+    final when = feedWhen(item.publishedAt);
     final kicker = [
       item.interest.toUpperCase(),
       if (when.isNotEmpty) when.toUpperCase(),
     ].join('  ·  ');
-    final saved = isSaved(item);
+  
     final style = styleState.card;
     final hero = index == 0 && style != 2;
 
@@ -2373,7 +1861,7 @@ class _DiscoverState extends State<DiscoverPage> {
                     fontWeight: FontWeight.w700)),
           ),
           Press(
-            onTap: () => saveItem(item),
+            onTap: onSave,
             child: Padding(
               padding: const EdgeInsets.all(6),
               child: saving
@@ -2546,7 +2034,7 @@ class _DiscoverState extends State<DiscoverPage> {
       index: index,
       delayMs: 620,
       child: Press(
-        onTap: () => openItem(item),
+        onTap: onTap,
         child: Column(children: [
           body,
           if (style != 1) ...[
@@ -2557,20 +2045,295 @@ class _DiscoverState extends State<DiscoverPage> {
       ),
     );
   }
+}
+
+class DiscoverPage extends StatefulWidget {
+  final Future<void> Function(Article) onOpen;
+  const DiscoverPage({super.key, required this.onOpen});
+  @override
+  State<DiscoverPage> createState() => _DiscoverState();
+}
+
+class _DiscoverState extends State<DiscoverPage> {
+  final selected = <String>{};
+  final custom = <(String, String)>[]; // (label, slug)
+  List<FeedItem> items = [];
+  String? filterSlug; // null = All
+  bool loading = true;
+  String? error;
+  String? openingUrl;
+  String? savingUrl;
+  Timer? _debounce;
+  int _refreshCount = 0;
+
+  List<(String, String)> get allInterests => [...builtinInterests, ...custom];
+  String labelOf(String slug) => allInterests
+      .firstWhere((i) => i.$2 == slug, orElse: () => (slug, slug)).$1;
+  List<({String label, String slug})> get selectedRecords => [
+        for (final s in selected) (label: labelOf(s), slug: s),
+      ];
+  List<FeedItem> get visible => filterSlug == null
+      ? items
+      : items.where((i) => i.interestSlug == filterSlug).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    for (final s in Store.p.getStringList('customInterests') ?? []) {
+      final parts = s.split('|');
+      if (parts.length == 2) custom.add((parts[0], parts[1]));
+    }
+    final saved = Store.p.getStringList('interests');
+    if (saved == null) {
+      // First time: start with a small set; the feed shows straight
+      // away. Interests are tuned from the separate Tune page.
+      selected.addAll(['technology', 'artificial-intelligence', 'design']);
+      _saveInterests();
+    } else {
+      selected.addAll(saved);
+    }
+    // Show the cached feed instantly, then refresh in the background.
+    items = Store.list('discoverCache').map(FeedItem.fromJson).toList();
+    if (items.isNotEmpty) loading = false;
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _saveInterests() =>
+      Store.p.setStringList('interests', selected.toList());
+  void _saveCustom() => Store.p.setStringList(
+      'customInterests', [for (final c in custom) '${c.$1}|${c.$2}']);
+
+  Future<void> refresh() async {
+    if (selected.isEmpty) {
+      setState(() { items = []; loading = false; error = null; });
+      return;
+    }
+    setState(() { loading = true; error = null; });
+    try {
+      // Every refresh brings new content: fetchTagFeed cache-busts, and
+      // ranking puts unseen/new stories first while already-shown or
+      // read ones rotate below in a fresh shuffle.
+      final seenBefore = <String>{
+        ...(Store.p.getStringList('discoverSeen') ?? []),
+        for (final e in Store.list('history')) e['url'] as String? ?? '',
+      }..remove('');
+      final seed = DateTime.now().microsecondsSinceEpoch +
+          (++_refreshCount) * 1000003;
+      final feed = await fetchDiscoverFeed(
+        selectedRecords,
+        seenUrls: seenBefore,
+        seed: seed,
+        previousTopUrl: items.isEmpty ? null : items.first.url,
+      );
+      if (!mounted) return;
+      setState(() { items = feed; loading = false; });
+      await Store.setList(
+          'discoverCache', feed.take(60).map((e) => e.toJson()).toList());
+      // Remember what was shown so the next refresh rotates it down.
+      final shown = <String>[];
+      for (final url in [
+        ...feed.map((e) => e.url),
+        ...(Store.p.getStringList('discoverSeen') ?? []),
+      ]) {
+        if (!shown.contains(url)) shown.add(url);
+        if (shown.length >= 400) break;
+      }
+      await Store.p.setStringList('discoverSeen', shown);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = items.isEmpty
+            ? e.toString().replaceFirst('Exception: ', '')
+            : null;
+      });
+      if (items.isNotEmpty) showSuccess(context, 'Feed refresh holo na');
+    }
+  }
+
+  void _scheduleRefresh() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 650), refresh);
+  }
+
+  void toggleInterest(String slug) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (selected.contains(slug)) {
+        selected.remove(slug);
+        if (filterSlug == slug) filterSlug = null;
+      } else {
+        selected.add(slug);
+      }
+    });
+    _saveInterests();
+    _scheduleRefresh();
+  }
+
+  /// Returns (ok, message) for the Tune page to toast.
+  Future<(bool, String)> addCustom(String rawLabel) async {
+    final label = rawLabel.trim();
+    final slug = slugifyInterest(label);
+    if (slug.length < 2) {
+      return (false, 'Interest er nam ta likho age');
+    }
+    if (allInterests.any((i) => i.$2 == slug)) {
+      if (!selected.contains(slug)) toggleInterest(slug);
+      return (true, '${labelOf(slug)} already ache, select kore dilam');
+    }
+    try {
+      // Validate against Medium first so a made-up tag does not leave
+      // the user staring at an empty feed.
+      await fetchTagFeed(label, slug);
+      if (!mounted) return (false, '');
+      setState(() {
+        custom.add((label, slug));
+        selected.add(slug);
+      });
+      _saveCustom();
+      _saveInterests();
+      refresh();
+      return (true, '$label add hoise');
+    } catch (_) {
+      return (false, 'Medium e "$label" name e tag pelam na');
+    }
+  }
+
+  void removeCustom(String slug) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      custom.removeWhere((c) => c.$2 == slug);
+      selected.remove(slug);
+      if (filterSlug == slug) filterSlug = null;
+    });
+    _saveCustom();
+    _saveInterests();
+    _scheduleRefresh();
+  }
+
+  /// The algorithm/interest picker lives on its own page, opened
+  /// from the Tune button — never inline at the top of Discover.
+  void openTune() {
+    Navigator.push(context, springRoute(InterestTunePage(
+      selected: selected,
+      custom: custom,
+      onToggle: toggleInterest,
+      onAddCustom: addCustom,
+      onRemoveCustom: removeCustom,
+    ))).then((_) { if (mounted) setState(() {}); });
+  }
+
+  Future<void> openItem(FeedItem item) async {
+    if (openingUrl != null) return;
+    setState(() => openingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      await widget.onOpen(a);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  bool isSaved(FeedItem item) =>
+      Store.list('bookmarks').any((e) => e['url'] == item.url);
+
+  Future<void> saveItem(FeedItem item) async {
+    if (savingUrl != null) return;
+    if (isSaved(item)) {
+      showSuccess(context, 'Already Saved e ache');
+      return;
+    }
+    setState(() => savingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      final b = Store.list('bookmarks');
+      if (!b.any((e) => e['url'] == a.url)) {
+        b.insert(0, {
+          'url': a.url,
+          'title': a.title,
+          'author': a.author,
+          'heroImage': a.heroImage,
+          'article': a.toJson(),
+        });
+        await Store.setList('bookmarks', b);
+      }
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Saved to your library');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Save holo na, abar try koro');
+    }
+  }
+
+  Widget _chip(String label, bool on, VoidCallback onTap,
+      {VoidCallback? onRemove}) {
+    return Press(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: dStd,
+        curve: springSoft,
+        padding: EdgeInsets.fromLTRB(14, 9, onRemove != null ? 8 : 14, 9),
+        decoration: BoxDecoration(
+          color: on ? espresso : paper,
+          borderRadius: BorderRadius.circular(btnRadius),
+          border: Border.all(
+              color: on ? espresso : espresso.withValues(alpha: .14)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (on) ...[
+            Icon(Icons.check, size: 14, color: orange),
+            const SizedBox(width: 5),
+          ],
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: on ? cream : espresso)),
+          if (onRemove != null) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onRemove,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(Icons.close,
+                    size: 14, color: on ? cream : muted),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final inSearch = query.isNotEmpty;
-    final feed = inSearch ? searchResults : visible;
+    final feed = visible;
     return Stack(children: [
       RefreshIndicator(
         color: orange,
-        onRefresh: inSearch ? () => runSearch(query) : refresh,
+        onRefresh: refresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics()),
           slivers: [
-            // Homepage motion-graphics title (no Discover heading):
+            // Homepage motion-graphics title (no Discover heading,
+            // no search bar — search lives in the pill nav):
             // plays as the opening reveal lifts.
             SliverToBoxAdapter(
               child: Padding(
@@ -2578,82 +2341,90 @@ class _DiscoverState extends State<DiscoverPage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      MotionTitle(delayMs: 620),
+                      MotionTitle(delayMs: 520),
                     ]),
               ),
-            ),
-            // Scroll korle search bar expand hoye upore float kore.
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _StickySearchDelegate(_searchBar),
             ),
             SliverToBoxAdapter(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: 12),
-                    if (inSearch)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: SectionHead('01', 'Results for "$query"',
-                            trailing: TextButton(
-                              onPressed: clearSearch,
-                              child: Text('Feed e firo',
-                                  style: TextStyle(
-                                      color: orange,
-                                      fontWeight: FontWeight.w800)),
-                            )),
-                      )
-                    else ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: SectionHead('01', 'For you', trailing: Press(
-                          onTap: refresh,
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: AnimIcon(AnimIconKind.refresh,
-                                size: 21, color: orange, active: true,
-                                tick: _refreshCount),
+                    const SizedBox(height: 18),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: SectionHead('01', 'For you', trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Separate button: opens the
+                          // algorithm/interest page.
+                          Press(
+                            key: const ValueKey('tuneFeed'),
+                            onTap: openTune,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 9),
+                              decoration: BoxDecoration(
+                                  color: btnOutline ? paper : espresso,
+                                  borderRadius:
+                                      BorderRadius.circular(btnRadius),
+                                  border: btnOutline
+                                      ? Border.all(
+                                          color: espresso.withValues(
+                                              alpha: .35),
+                                          width: 1.4)
+                                      : null),
+                              child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimIcon(AnimIconKind.sliders,
+                                        size: 18,
+                                        color: orange,
+                                        active: true),
+                                    const SizedBox(width: 7),
+                                    Text('Tune feed',
+                                        style: TextStyle(
+                                            color: btnOutline
+                                                ? espresso
+                                                : cream,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5)),
+                                  ]),
+                            ),
                           ),
-                        )),
+                          const SizedBox(width: 4),
+                          Press(
+                            onTap: refresh,
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: AnimIcon(AnimIconKind.refresh,
+                                  size: 21, color: orange, active: true,
+                                  tick: _refreshCount),
+                            ),
+                          ),
+                        ],
+                      )),
+                    ),
+                    if (selected.length > 1) ...[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 24),
+                        child: Row(children: [
+                          _chip('All', filterSlug == null,
+                              () => setState(() => filterSlug = null)),
+                          for (final slug in selected) ...[
+                            const SizedBox(width: 8),
+                            _chip(labelOf(slug), filterSlug == slug,
+                                () => setState(() => filterSlug = slug)),
+                          ],
+                        ]),
                       ),
-                      if (selected.length > 1) ...[
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 24),
-                          child: Row(children: [
-                            _chip('All', filterSlug == null,
-                                () => setState(() => filterSlug = null)),
-                            for (final slug in selected) ...[
-                              const SizedBox(width: 8),
-                              _chip(labelOf(slug), filterSlug == slug,
-                                  () => setState(() => filterSlug = slug)),
-                            ],
-                          ]),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
+                      const SizedBox(height: 16),
                     ],
                   ]),
             ),
-            if (inSearch && searching)
-              const SliverToBoxAdapter(
-                  child: Column(children: [
-                ShimmerBox(h: 240),
-                ShimmerBox(h: 180),
-                ShimmerBox(h: 180),
-              ]))
-            else if (inSearch && searchError != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: EmptyState(Icons.search_off_outlined,
-                      'Kichu pelam na', searchError!),
-                ),
-              )
-            else if (!inSearch && selected.isEmpty)
+            if (selected.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -2679,7 +2450,7 @@ class _DiscoverState extends State<DiscoverPage> {
                   ]),
                 ),
               )
-            else if (!inSearch && loading && items.isEmpty)
+            else if (loading && items.isEmpty)
               const SliverToBoxAdapter(
                   child: Column(children: [
                 ShimmerBox(h: 240),
@@ -2687,7 +2458,7 @@ class _DiscoverState extends State<DiscoverPage> {
                 ShimmerBox(h: 180),
                 ShimmerBox(h: 180),
               ]))
-            else if (!inSearch && error != null && items.isEmpty)
+            else if (error != null && items.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -2708,12 +2479,20 @@ class _DiscoverState extends State<DiscoverPage> {
               // Full screen width cards, cascading in.
               SliverList.builder(
                 itemCount: feed.length,
-                itemBuilder: (_, i) => _feedCard(feed[i], i),
+                itemBuilder: (_, i) => FeedCard(
+                  item: feed[i],
+                  index: i,
+                  opening: openingUrl == feed[i].url,
+                  saving: savingUrl == feed[i].url,
+                  saved: isSaved(feed[i]),
+                  onTap: () => openItem(feed[i]),
+                  onSave: () => saveItem(feed[i]),
+                ),
               ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 136),
-                child: (!inSearch && loading && items.isNotEmpty)
+                child: (loading && items.isNotEmpty)
                     ? Center(
                         child: SizedBox(
                             width: 20, height: 20,
@@ -2725,37 +2504,15 @@ class _DiscoverState extends State<DiscoverPage> {
           ],
         ),
       ),
-      // App opening animation over the homepage, once.
+      // Minimal app opening animation over the homepage, once.
       const Positioned.fill(child: _OpeningReveal()),
     ]);
   }
 }
 
-/// Pinned search header: hands the bar a 0..1 progress as it
-/// shrinks into its floating state at the top.
-class _StickySearchDelegate extends SliverPersistentHeaderDelegate {
-  final Widget Function(double t) builder;
-  const _StickySearchDelegate(this.builder);
-  @override
-  double get minExtent => 72;
-  @override
-  double get maxExtent => 92;
-  @override
-  Widget build(
-      BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final t = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
-    return builder(Curves.easeOutCubic.transform(t));
-  }
-
-  @override
-  bool shouldRebuild(_StickySearchDelegate old) => true;
-}
-
-/// App opening sequence, professional/editorial: the mark fades
-/// up inside a hairline ring that draws itself, "Path" tracks in
-/// with a rule expanding under it, the kicker fades, then the
-/// whole sheet lifts away cleanly and the homepage title takes
-/// over. Restrained easing, no bounce, ~1.5s total.
+/// App opening, minimal: a small circle with "Path" in it grows
+/// in, holds a beat, then expands past the screen edges and the
+/// app is simply there. ~1.1s, no other decoration.
 class _OpeningReveal extends StatefulWidget {
   const _OpeningReveal();
   @override
@@ -2765,7 +2522,7 @@ class _OpeningReveal extends StatefulWidget {
 class _OpeningRevealState extends State<_OpeningReveal>
     with SingleTickerProviderStateMixin {
   late final AnimationController c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1550));
+      vsync: this, duration: const Duration(milliseconds: 1150));
   bool done = false;
   bool get reduced => WidgetsBinding
       .instance.platformDispatcher.accessibilityFeatures.disableAnimations;
@@ -2798,82 +2555,42 @@ class _OpeningRevealState extends State<_OpeningReveal>
   @override
   Widget build(BuildContext context) {
     if (done) return const SizedBox.shrink();
-    final h = MediaQuery.sizeOf(context).height;
+    final size = MediaQuery.sizeOf(context);
+    // Circle must cover the whole screen at the end of the expand.
+    final cover = (size.longestSide * 1.45).clamp(600.0, 2400.0);
     return IgnorePointer(
       child: AnimatedBuilder(
         animation: c,
         builder: (_, __) {
-          final lift = _seg(.68, 1, const Cubic(.76, 0, .24, 1));
-          final markT = _seg(.04, .4);
-          final ringT = _seg(.1, .55);
-          final wordT = _seg(.34, .62);
-          final ruleT = _seg(.44, .68);
-          final kickT = _seg(.52, .72);
-          return Transform.translate(
-            offset: Offset(0, -h * lift),
+          // 1) small circle grows in, 2) holds, 3) expands away.
+          final grow = _seg(0, .38, const Cubic(.22, 1.2, .36, 1));
+          final expand = _seg(.62, 1, const Cubic(.76, 0, .24, 1));
+          final d = 84 * grow + (cover - 84) * expand * expand;
+          final fade = 1 - _seg(.86, 1);
+          return Opacity(
+            opacity: fade.clamp(0.0, 1.0),
             child: Container(
               color: cream,
-              child: Stack(children: [
-                Positioned.fill(child: SwissBackdrop(ghost: '')),
-                Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    SizedBox(
-                      width: 148, height: 148,
-                      child: Stack(alignment: Alignment.center, children: [
-                        CustomPaint(
-                          size: const Size(148, 148),
-                          painter: _RingPainter(ringT),
-                        ),
-                        Opacity(
-                          opacity: markT.clamp(0.0, 1.0),
-                          child: Transform.translate(
-                            offset: Offset(0, 14 * (1 - markT)),
-                            child: Transform.scale(
-                              scale: .94 + .06 * markT,
-                              child: LogoMark(size: 82),
-                            ),
-                          ),
-                        ),
-                      ]),
-                    ),
-                    const SizedBox(height: 30),
-                    Opacity(
-                      opacity: wordT.clamp(0.0, 1.0),
-                      child: Transform.translate(
-                        offset: Offset(0, 10 * (1 - wordT)),
-                        child: Text('Path',
-                            style: TextStyle(
-                                fontSize: 36,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 16 - 11 * wordT,
-                                color: espresso)),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // hairline rule expanding from the centre
-                    Container(
-                      width: 120 * ruleT,
-                      height: 2,
-                      color: orange,
-                    ),
-                    const SizedBox(height: 16),
-                    Opacity(
-                      opacity: kickT.clamp(0.0, 1.0),
-                      child: Text('READ ANY MEDIUM ARTICLE',
+              child: Center(
+                child: Container(
+                  width: d,
+                  height: d,
+                  decoration: BoxDecoration(
+                      color: espresso, shape: BoxShape.circle),
+                  child: Center(
+                    child: Opacity(
+                      opacity: (grow * (1 - expand * 2.2))
+                          .clamp(0.0, 1.0),
+                      child: Text('Path',
                           style: TextStyle(
-                              fontSize: 10.5,
-                              letterSpacing: 3.6,
+                              fontSize: 21,
                               fontWeight: FontWeight.w800,
-                              color: muted)),
+                              letterSpacing: 1.2,
+                              color: cream)),
                     ),
-                  ]),
+                  ),
                 ),
-                // fine edge riding the lift
-                Positioned(
-                  left: 0, right: 0, bottom: 0, height: 3,
-                  child: ColoredBox(color: orange),
-                ),
-              ]),
+              ),
             ),
           );
         },
@@ -2882,36 +2599,424 @@ class _OpeningRevealState extends State<_OpeningReveal>
   }
 }
 
-class _RingPainter extends CustomPainter {
-  final double t;
-  const _RingPainter(this.t);
+/// Search page, opened from the pill nav search icon. Natural
+/// language in, understood topics shown, relevance-ranked Medium
+/// stories out. A pasted link still opens straight in the reader.
+class SearchPage extends StatefulWidget {
+  final Future<void> Function(Article) onOpen;
+  const SearchPage({super.key, required this.onOpen});
   @override
-  void paint(Canvas c, Size s) {
-    final rect = Rect.fromCircle(
-        center: Offset(s.width / 2, s.height / 2), radius: s.width / 2 - 4);
-    c.drawArc(
-        rect,
-        -math.pi / 2,
-        math.pi * 2 * t.clamp(0.0, 1.0),
-        false,
-        Paint()
-          ..color = orange
-          ..strokeWidth = 2
-          ..strokeCap = StrokeCap.round
-          ..style = PaintingStyle.stroke);
-    // dot riding the ring head
-    final a = -math.pi / 2 + math.pi * 2 * t.clamp(0.0, 1.0);
-    c.drawCircle(
-        Offset(s.width / 2 + math.cos(a) * (s.width / 2 - 4),
-            s.height / 2 + math.sin(a) * (s.height / 2 - 4)),
-        3.5,
-        Paint()..color = orange);
+  State<SearchPage> createState() => _SearchState();
+}
+
+class _SearchState extends State<SearchPage> {
+  final ctrl = TextEditingController();
+  String query = '';
+  SearchUnderstanding? understood;
+  List<FeedItem> results = [];
+  bool searching = false;
+  String? error;
+  bool openingLink = false;
+  String? openingUrl;
+  String? savingUrl;
+  int _lastLen = 0;
+
+  static const _examples = [
+    'kivabe taka income korbo',
+    'how to stop procrastinating',
+    'flutter state management',
+    'mon kharap lagle ki korbo',
+    'best books for beginners',
+    'ghum valo hobar upay',
+  ];
+
+  List<String> get recent =>
+      Store.p.getStringList('recentSearches') ?? [];
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  void _remember(String q) {
+    final list = [q, ...recent.where((e) => e != q)].take(8).toList();
+    Store.p.setStringList('recentSearches', list);
+  }
+
+  void submit(String raw) {
+    final v = raw.trim();
+    if (v.isEmpty) return;
+    if (looksLikeLink(v)) {
+      openLink(v);
+    } else {
+      runSearch(v);
+    }
+  }
+
+  Future<void> openLink(String raw) async {
+    if (openingLink) return;
+    var url = raw.trim();
+    if (!url.startsWith('http')) url = 'https://$url';
+    FocusScope.of(context).unfocus();
+    setState(() => openingLink = true);
+    try {
+      final a = await fetchArticle(url);
+      if (!mounted) return;
+      setState(() => openingLink = false);
+      ctrl.clear();
+      await widget.onOpen(a);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => openingLink = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  Future<void> runSearch(String raw) async {
+    final q = raw.trim();
+    if (q.length < 2) {
+      showSuccess(context, 'Search er kotha ta likho age');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final u = understandSearchQuery(q);
+    setState(() {
+      query = q;
+      understood = u;
+      searching = true;
+      error = null;
+      results = [];
+    });
+    _remember(q);
+    // Local matches from the cached feed join the fetched pool.
+    final local = Store.list('discoverCache')
+        .map(FeedItem.fromJson)
+        .where((i) => u.keywords.any((k) =>
+            i.title.toLowerCase().contains(k) ||
+            (i.excerpt ?? '').toLowerCase().contains(k)))
+        .toList();
+    try {
+      // fetchSmartSearch cache-busts every tag, so searching again
+      // (or pull-to-refresh) always pulls fresh stories.
+      final found = await fetchSmartSearch(u, local: local);
+      if (!mounted || query != q) return;
+      setState(() {
+        searching = false;
+        results = found;
+        error = found.isEmpty
+            ? '"$q" diye kichu pelam na. Onno vabe likhe try koro.'
+            : null;
+      });
+    } catch (_) {
+      if (!mounted || query != q) return;
+      setState(() {
+        searching = false;
+        error = 'Search holo na. Internet check kore abar try koro.';
+      });
+    }
+  }
+
+  Future<void> openItem(FeedItem item) async {
+    if (openingUrl != null) return;
+    setState(() => openingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      await widget.onOpen(a);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => openingUrl = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  bool isSaved(FeedItem item) =>
+      Store.list('bookmarks').any((e) => e['url'] == item.url);
+
+  Future<void> saveItem(FeedItem item) async {
+    if (savingUrl != null) return;
+    if (isSaved(item)) {
+      showSuccess(context, 'Already Saved e ache');
+      return;
+    }
+    setState(() => savingUrl = item.url);
+    try {
+      final a = await fetchArticle(item.url);
+      final b = Store.list('bookmarks');
+      if (!b.any((e) => e['url'] == a.url)) {
+        b.insert(0, {
+          'url': a.url,
+          'title': a.title,
+          'author': a.author,
+          'heroImage': a.heroImage,
+          'article': a.toJson(),
+        });
+        await Store.setList('bookmarks', b);
+      }
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Saved to your library');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => savingUrl = null);
+      showSuccess(context, 'Save holo na, abar try koro');
+    }
+  }
+
+  String _intentLabel(String? intent) => switch (intent) {
+        'how-to' => 'kivabe korba',
+        'why' => 'keno hoy',
+        'list' => 'best list',
+        'beginner' => 'beginner guide',
+        'tips' => 'tips & tricks',
+        _ => '',
+      };
+
+  Widget _suggestionChip(String text, {bool recentChip = false}) {
+    return Press(
+      onTap: () {
+        ctrl.text = text;
+        runSearch(text);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(btnRadius),
+          border: Border.all(color: espresso.withValues(alpha: .14)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          AnimIcon(
+              recentChip ? AnimIconKind.refresh : AnimIconKind.search,
+              size: 16, color: orange, active: true),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: espresso)),
+          ),
+        ]),
+      ),
+    );
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.t != t;
+  Widget build(BuildContext context) {
+    final u = understood;
+    return RefreshIndicator(
+      color: orange,
+      onRefresh: () async {
+        if (query.isNotEmpty) await runSearch(query);
+      },
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PageHead('SMART SEARCH', 'Search',
+                        'Plain kothay likho, ami bujhe topic khuje dibo. '
+                        'Medium link paste korleo reader e khulbe.'),
+                    const SizedBox(height: 20),
+                    Container(
+                      height: 58,
+                      decoration: BoxDecoration(
+                          color: paper,
+                          borderRadius: BorderRadius.circular(
+                              btnRadius > 60 ? 999 : btnRadius + 8),
+                          border: Border.all(
+                              color: espresso.withValues(alpha: .14)),
+                          boxShadow: [BoxShadow(
+                              color: espresso.withValues(alpha: .07),
+                              blurRadius: 18,
+                              offset: const Offset(0, 7))]),
+                      padding: const EdgeInsets.only(left: 17, right: 7),
+                      child: Row(children: [
+                        AnimIcon(AnimIconKind.search,
+                            size: 23, color: orange, active: true),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: ctrl,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: submit,
+                            onChanged: (v) {
+                              final pasted = v.length - _lastLen > 12;
+                              _lastLen = v.length;
+                              if (pasted && looksLikeLink(v)) submit(v);
+                              setState(() {});
+                            },
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Search or paste a Medium link',
+                              hintStyle:
+                                  TextStyle(color: muted, fontSize: 14.5),
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                            style:
+                                TextStyle(color: espresso, fontSize: 15.5),
+                          ),
+                        ),
+                        if (openingLink)
+                          Padding(
+                            padding: const EdgeInsets.all(9),
+                            child: SizedBox(
+                                width: 19, height: 19,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2.4, color: orange)),
+                          )
+                        else if (ctrl.text.isNotEmpty)
+                          Press(
+                            onTap: () => setState(() {
+                              ctrl.clear();
+                              query = '';
+                              understood = null;
+                              results = [];
+                              error = null;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: AnimIcon(AnimIconKind.close,
+                                  size: 19, color: muted, active: true),
+                            ),
+                          ),
+                      ]),
+                    ),
+                    if (u != null && query.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8, runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text('Bujhlam:',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: muted)),
+                          for (final t in u.topics)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 6),
+                              decoration: BoxDecoration(
+                                  color: orange.withValues(alpha: .14),
+                                  borderRadius:
+                                      BorderRadius.circular(999)),
+                              child: Text(t,
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: orange)),
+                            ),
+                          if (_intentLabel(u.intent).isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 6),
+                              decoration: BoxDecoration(
+                                  color: espresso,
+                                  borderRadius:
+                                      BorderRadius.circular(999)),
+                              child: Text(_intentLabel(u.intent),
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: cream)),
+                            ),
+                          for (final k in u.keywords.take(4))
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 6),
+                              decoration: BoxDecoration(
+                                  color: paper,
+                                  borderRadius:
+                                      BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: espresso
+                                          .withValues(alpha: .14))),
+                              child: Text(k,
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: espresso)),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    if (query.isEmpty) ...[
+                      if (recent.isNotEmpty) ...[
+                        SectionHead('01', 'Recent'),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final r in recent)
+                            _suggestionChip(r, recentChip: true),
+                        ]),
+                        const SizedBox(height: 24),
+                        SectionHead('02', 'Try kore dekho'),
+                      ] else
+                        SectionHead('01', 'Try kore dekho'),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final e in _examples) _suggestionChip(e),
+                      ]),
+                    ] else
+                      SectionHead(
+                          '01',
+                          searching
+                              ? 'Khujtesi…'
+                              : 'Results for "$query"'),
+                  ]),
+            ),
+          ),
+          if (searching)
+            const SliverToBoxAdapter(
+                child: Column(children: [
+              ShimmerBox(h: 240),
+              ShimmerBox(h: 180),
+              ShimmerBox(h: 180),
+            ]))
+          else if (error != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: EmptyState(
+                    Icons.search_off_outlined, 'Kichu pelam na', error!),
+              ),
+            )
+          else if (results.isNotEmpty)
+            SliverList.builder(
+              itemCount: results.length,
+              itemBuilder: (_, i) => FeedCard(
+                item: results[i],
+                index: i,
+                opening: openingUrl == results[i].url,
+                saving: savingUrl == results[i].url,
+                saved: isSaved(results[i]),
+                onTap: () => openItem(results[i]),
+                onSave: () => saveItem(results[i]),
+              ),
+            ),
+          const SliverToBoxAdapter(
+              child: SizedBox(height: 136)),
+        ],
+      ),
+    );
+  }
 }
-
 
 /// Algorithm page: pick interests (inbuilt + custom) that drive the
 /// Discover feed. Opened only from the Tune feed button.
@@ -4109,7 +4214,7 @@ class _SettingsState extends State<SettingsPage> {
             decoration: BoxDecoration(
                 color: orange.withValues(alpha: .14),
                 borderRadius: BorderRadius.circular(999)),
-            child: Text('v3.1',
+            child: Text('v3.2',
                 style: TextStyle(color: orange, fontSize: 12,
                     fontWeight: FontWeight.w800)),
           ),

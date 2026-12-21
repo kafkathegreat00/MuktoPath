@@ -648,6 +648,75 @@ List<FeedItem> rankDiscoverFeed(
   return out;
 }
 
+
+/// Related Medium tags rotated into a refresh so new stories keep
+/// entering the feed pool. Keyed by interest slug.
+const _relatedTags = <String, List<(String, String)>>{
+  'technology': [('Gadgets', 'gadgets'), ('Internet', 'internet'),
+    ('Software', 'software'), ('Future', 'future')],
+  'artificial-intelligence': [('Machine Learning', 'machine-learning'),
+    ('ChatGPT', 'chatgpt'), ('Data Science', 'data-science'),
+    ('Deep Learning', 'deep-learning')],
+  'programming': [('Software Development', 'software-development'),
+    ('Coding', 'coding'), ('JavaScript', 'javascript'),
+    ('Python', 'python')],
+  'flutter': [('Dart', 'dart'), ('Mobile App Development', 'mobile-app-development'),
+    ('Android', 'android')],
+  'android': [('Kotlin', 'kotlin'), ('Mobile', 'mobile'),
+    ('Smartphone', 'smartphone')],
+  'web-development': [('JavaScript', 'javascript'), ('React', 'react'),
+    ('CSS', 'css'), ('Frontend', 'front-end-development')],
+  'data-science': [('Machine Learning', 'machine-learning'),
+    ('Statistics', 'statistics'), ('Python', 'python')],
+  'design': [('UX Design', 'ux-design'), ('UI Design', 'ui-design'),
+    ('Graphic Design', 'graphic-design'), ('Typography', 'typography')],
+  'ux-design': [('UI Design', 'ui-design'), ('Product Design', 'product-design'),
+    ('Design', 'design')],
+  'productivity': [('Habits', 'habits'), ('Time Management', 'time-management'),
+    ('Deep Work', 'deep-work'), ('Focus', 'focus')],
+  'self-improvement': [('Habits', 'habits'), ('Mindfulness', 'mindfulness'),
+    ('Life Lessons', 'life-lessons'), ('Motivation', 'motivation')],
+  'business': [('Entrepreneurship', 'entrepreneurship'),
+    ('Marketing', 'marketing'), ('Leadership', 'leadership')],
+  'startups': [('Entrepreneurship', 'entrepreneurship'),
+    ('Venture Capital', 'venture-capital'), ('Business', 'business')],
+  'entrepreneurship': [('Startups', 'startups'), ('Business', 'business'),
+    ('Freelancing', 'freelancing')],
+  'marketing': [('Digital Marketing', 'digital-marketing'),
+    ('Social Media', 'social-media'), ('SEO', 'seo')],
+  'money': [('Personal Finance', 'personal-finance'),
+    ('Investing', 'investing'), ('Finance', 'finance')],
+  'science': [('Space', 'space'), ('Physics', 'physics'),
+    ('Biology', 'biology'), ('Climate', 'climate-change')],
+  'psychology': [('Mental Health', 'mental-health'),
+    ('Mindfulness', 'mindfulness'), ('Neuroscience', 'neuroscience')],
+  'philosophy': [('Stoicism', 'stoicism'), ('Life', 'life'),
+    ('Ethics', 'ethics')],
+  'history': [('World War II', 'world-war-ii'), ('Ancient History', 'ancient-history')],
+  'books': [('Reading', 'reading'), ('Literature', 'literature'),
+    ('Book Reviews', 'book-reviews')],
+  'writing': [('Storytelling', 'storytelling'), ('Creativity', 'creativity'),
+    ('Blogging', 'blogging')],
+  'movies': [('Film', 'film'), ('Cinema', 'cinema'), ('Netflix', 'netflix')],
+  'music': [('Hip Hop', 'hip-hop'), ('Rock', 'rock'), ('Jazz', 'jazz')],
+  'anime': [('Manga', 'manga'), ('Animation', 'animation')],
+  'gaming': [('Video Games', 'video-games'), ('Esports', 'esports')],
+  'health': [('Wellness', 'wellness'), ('Mental Health', 'mental-health'),
+    ('Nutrition', 'nutrition')],
+  'fitness': [('Running', 'running'), ('Yoga', 'yoga'),
+    ('Weight Loss', 'weight-loss')],
+  'travel': [('Travel Tips', 'travel-tips'), ('Adventure', 'adventure')],
+  'food': [('Cooking', 'cooking'), ('Recipes', 'recipes')],
+  'photography': [('Street Photography', 'street-photography'),
+    ('Photo', 'photo')],
+  'relationships': [('Love', 'love'), ('Dating', 'dating'),
+    ('Marriage', 'marriage')],
+  'education': [('Learning', 'learning'), ('Teaching', 'teaching'),
+    ('Students', 'students')],
+  'leadership': [('Management', 'management'), ('Team', 'team'),
+    ('Work', 'work')],
+};
+
 /// Merge several interest tag feeds into one de-duplicated feed.
 /// One broken tag does not kill the whole feed; it only fails when every
 /// selected interest fails. With a [seed] the feed is ranked for a
@@ -659,13 +728,51 @@ Future<List<FeedItem>> fetchDiscoverFeed(
   int? seed,
   String? previousTopUrl,
 }) async {
-  final results = await Future.wait(interests.map((i) async {
-    try {
-      return await fetchTagFeed(i.label, i.slug);
-    } catch (_) {
-      return <FeedItem>[];
+  // Every refresh also pulls one rotating related tag for a few of
+  // the selected interests, so the pool itself grows new stories
+  // instead of only reshuffling the same ten RSS items per tag.
+  final relatedIdx = <int>{};
+  if (seed != null && interests.isNotEmpty) {
+    final offset = math.Random(seed).nextInt(interests.length);
+    for (var k = 0; k < math.min(4, interests.length); k++) {
+      relatedIdx.add((offset + k) % interests.length);
     }
-  }));
+  }
+  final jobs = <Future<List<FeedItem>>>[];
+  for (var idx = 0; idx < interests.length; idx++) {
+    final i = interests[idx];
+    jobs.add(() async {
+      try {
+        return await fetchTagFeed(i.label, i.slug);
+      } catch (_) {
+        return <FeedItem>[];
+      }
+    }());
+    final related = _relatedTags[i.slug];
+    if (seed != null && relatedIdx.contains(idx) &&
+        related != null && related.isNotEmpty) {
+      final pick = related[math.Random(seed + idx * 7919).nextInt(related.length)];
+      jobs.add(() async {
+        try {
+          final items = await fetchTagFeed(pick.$1, pick.$2);
+          // Keep the parent interest slug so feed filters still work;
+          // the kicker shows the related topic the story came from.
+          return [
+            for (final it in items)
+              FeedItem(
+                title: it.title, url: it.url, interest: pick.$1,
+                interestSlug: i.slug, author: it.author,
+                image: it.image, excerpt: it.excerpt,
+                publishedAt: it.publishedAt, categories: it.categories,
+              ),
+          ];
+        } catch (_) {
+          return <FeedItem>[];
+        }
+      }());
+    }
+  }
+  final results = await Future.wait(jobs);
   final seen = <String>{};
   final merged = <FeedItem>[];
   for (final list in results) {
@@ -689,4 +796,323 @@ Future<List<FeedItem>> fetchDiscoverFeed(
     return db.compareTo(da);
   });
   return merged;
+}
+
+// ---- Smart search: natural language -> topics, tags, ranked results ----
+// No API key / no server: an on-device query-understanding layer.
+// "kivabe taka income korbo" or "how do I stop procrastinating" is
+// parsed into intent + topics + keywords, expanded to Medium tags,
+// fetched cache-busted, then scored by relevance instead of date.
+class SearchUnderstanding {
+  final String original;
+  final List<String> keywords;
+  final List<String> topics;
+  final List<({String label, String slug})> tags;
+  final String? intent; // how-to | why | list | beginner | tips
+  const SearchUnderstanding({
+    required this.original,
+    required this.keywords,
+    required this.topics,
+    required this.tags,
+    this.intent,
+  });
+}
+
+const _stopwords = {
+  // English question / filler words
+  'how', 'what', 'why', 'when', 'where', 'which', 'who', 'whom',
+  'can', 'could', 'should', 'would', 'will', 'shall', 'may', 'might',
+  'do', 'does', 'did', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+  'the', 'a', 'an', 'and', 'or', 'but', 'if', 'then', 'than', 'so',
+  'to', 'of', 'in', 'on', 'at', 'for', 'with', 'without', 'from', 'by',
+  'about', 'into', 'over', 'under', 'after', 'before', 'between',
+  'i', 'me', 'my', 'we', 'our', 'you', 'your', 'he', 'she', 'they',
+  'it', 'its', 'this', 'that', 'these', 'those', 'there', 'here',
+  'want', 'wants', 'need', 'needs', 'please', 'tell', 'show', 'give',
+  'get', 'make', 'made', 'really', 'very', 'just', 'more', 'most',
+  'some', 'any', 'all', 'every', 'way', 'ways', 'thing', 'things',
+  'article', 'articles', 'story', 'stories', 'medium', 'read',
+  // Banglish question / filler words
+  'ami', 'amar', 'amake', 'tumi', 'tomar', 'se', 'tar', 'ora', 'amra',
+  'kivabe', 'kemne', 'ki', 'keno', 'ken', 'kobe', 'kothay', 'konta',
+  'chai', 'lagbe', 'hobe', 'hoye', 'hoy', 'korte', 'korbo', 'korle',
+  'kora', 'kore', 'kori', 'koris', 'de', 'dao', 'bolo', 'bol', 'bolto',
+  'ektu', 'onek', 'khub', 'valo', 'bhalo', 'ache', 'ase', 'nai',
+  'niye', 'jonno', 'theke', 'diye', 'sathe', 'moto', 'type', 'jinis',
+  'bisoy', 'bishoy', 'shomporke', 'sommporke', 'upor', 'upore',
+  'shikhte', 'shikhbo', 'jante', 'janbo', 'bujhte', 'parbo', 'pari',
+  'shuru', 'surute', 'prothom', 'prothome',
+};
+
+/// (triggers, topic label, Medium tag slugs to fetch)
+const _topicMap = <(List<String>, String, List<String>)>[
+  (['taka', 'money', 'income', 'earn', 'earning', 'rich', 'boro lok',
+    'salary', 'budget', 'invest', 'investment', 'finance', 'financial',
+    'save money', 'saving', 'wealth', 'passive'],
+   'Money', ['money', 'personal-finance', 'investing']),
+  (['freelanc', 'remote job', 'online income', 'client', 'upwork',
+    'fiverr', 'gig'],
+   'Freelancing', ['freelancing', 'remote-work', 'entrepreneurship']),
+  (['job', 'career', 'interview', 'chakri', 'resume', 'cv', 'promotion'],
+   'Career', ['career', 'jobs', 'career-advice']),
+  (['business', 'startup', 'dokan', 'shop', 'sell', 'selling', 'customer',
+    'product launch', 'entrepreneur'],
+   'Business', ['business', 'startups', 'entrepreneurship']),
+  (['marketing', 'seo', 'brand', 'branding', 'sales', 'facebook ads',
+    'social media', 'content marketing', 'growth'],
+   'Marketing', ['marketing', 'digital-marketing', 'social-media-marketing']),
+  (['flutter'], 'Flutter', ['flutter', 'mobile-app-development']),
+  (['android'], 'Android', ['android', 'mobile-app-development']),
+  (['python'], 'Python', ['python', 'programming']),
+  (['javascript', ' js ', 'react', 'node'],
+   'JavaScript', ['javascript', 'web-development']),
+  (['coding', 'code', 'programming', 'developer', 'software', 'app banano',
+    'app banabo', 'website', 'web dev', 'programmer', 'bug', 'api'],
+   'Programming', ['programming', 'software-development', 'technology']),
+  (['chatgpt', 'machine learning', 'artificial intelligence', ' ai ',
+    'llm', 'prompt'],
+   'AI', ['artificial-intelligence', 'machine-learning', 'technology']),
+  (['design', 'ui', 'ux', 'logo', 'poster', 'figma', 'typography',
+    'color theory', 'layout'],
+   'Design', ['design', 'ux-design', 'ui-design']),
+  (['productivity', 'focus', 'time management', 'habit', 'routine',
+    'discipline', 'lazy', 'alsemi', 'procrastinat', 'monojog', 'deep work'],
+   'Productivity', ['productivity', 'habits', 'self-improvement']),
+  (['porashona', 'study', 'studying', 'exam', 'pora', 'memory',
+    'learn faster', 'learning', 'student', 'college', 'university'],
+   'Learning', ['learning', 'education', 'productivity']),
+  (['english', 'ielts', 'speaking', 'language', 'vocabulary', 'grammar'],
+   'Language', ['language-learning', 'english', 'learning']),
+  (['ghum', 'sleep', 'insomnia', 'tired', 'klanto', 'energy', 'wake up'],
+   'Sleep', ['sleep', 'health', 'wellness']),
+  (['health', 'fitness', 'weight', 'gym', 'exercise', 'diet', 'shorir',
+    'muscle', 'running', 'yoga'],
+   'Health', ['health', 'fitness', 'wellness']),
+  (['depression', 'anxiety', 'stress', 'mon kharap', 'sad', 'lonely',
+    'overthinking', 'happiness', 'happy', 'mental', 'burnout', 'fear',
+    'bhoy', 'confidence', 'self esteem', 'shy'],
+   'Mental health', ['mental-health', 'psychology', 'mindfulness']),
+  (['psychology', 'mind', 'brain', 'behaviour', 'behavior', 'mon'],
+   'Psychology', ['psychology', 'mindfulness', 'self-improvement']),
+  (['relationship', 'love', 'bhalobasha', 'prem', 'girlfriend',
+    'boyfriend', 'marriage', 'breakup', 'dating', 'partner'],
+   'Relationships', ['relationships', 'love', 'dating']),
+  (['philosophy', 'life meaning', 'jibon', 'death', 'stoic', 'existence',
+    'meaning of life', 'purpose'],
+   'Philosophy', ['philosophy', 'life', 'stoicism']),
+  (['boi', 'book', 'reading', 'novel', 'literature', 'author'],
+   'Books', ['books', 'reading', 'literature']),
+  (['writing', 'lekha', 'blog', 'storytelling', 'golpo', 'writer',
+    'poetry', 'kobita'],
+   'Writing', ['writing', 'storytelling', 'creativity']),
+  (['anime', 'manga'], 'Anime', ['anime', 'manga']),
+  (['movie', 'film', 'cinema'], 'Movies', ['movies', 'film']),
+  (['music', 'gan', 'song', 'guitar'], 'Music', ['music']),
+  (['gaming', 'game', 'esports', 'blood strike', 'fps'],
+   'Gaming', ['gaming', 'video-games', 'esports']),
+  (['travel', 'ghura', 'tour', 'trip', 'journey'],
+   'Travel', ['travel']),
+  (['ranna', 'cooking', 'recipe', 'khabar', 'food'],
+   'Food', ['food', 'cooking', 'recipes']),
+  (['photography', 'photo', 'camera'],
+   'Photography', ['photography']),
+  (['history', 'itihas', 'war', 'ancient', 'empire'],
+   'History', ['history']),
+  (['science', 'physics', 'space', 'universe', 'biology', 'chemistry'],
+   'Science', ['science', 'space']),
+  (['technology', 'tech', 'phone', 'gadget', 'internet', 'computer'],
+   'Technology', ['technology', 'gadgets']),
+  (['leadership', 'leader', 'team', 'management'],
+   'Leadership', ['leadership', 'management']),
+  (['creativity', 'creative', 'idea', 'art', 'drawing', 'artist'],
+   'Creativity', ['creativity', 'art']),
+  (['parenting', 'baby', 'child', 'baccha'],
+   'Parenting', ['parenting']),
+  (['islam', 'religion', 'dhormo', 'spiritual', 'meditation', 'allah'],
+   'Spirituality', ['spirituality', 'mindfulness', 'islam']),
+  (['data', 'statistics', 'math', 'mathematics', 'gonit'],
+   'Data & Math', ['data-science', 'mathematics']),
+  (['crypto', 'bitcoin', 'trading', 'stock'],
+   'Crypto & Trading', ['cryptocurrency', 'investing', 'trading']),
+  (['self improvement', 'nijeke', 'improve myself', 'better life',
+    'success', 'successful', 'goal'],
+   'Self improvement', ['self-improvement', 'productivity', 'life']),
+];
+
+String _slugOf(String raw) => raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+    .replaceAll(RegExp(r'^-+|-+$'), '');
+
+String _titleOf(String slug) => slug
+    .split('-')
+    .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+    .join(' ');
+
+/// Parse a natural-language query (English or Banglish) into intent,
+/// topics, keywords and the Medium tags worth fetching.
+SearchUnderstanding understandSearchQuery(String raw) {
+  final original = raw.trim();
+  final lower = ' ${original.toLowerCase()} ';
+  final tokens = original
+      .toLowerCase()
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  final keywords = <String>[];
+  for (final t in tokens) {
+    if (t.length > 2 && !_stopwords.contains(t) && !keywords.contains(t)) {
+      keywords.add(t);
+    }
+  }
+
+  String? intent;
+  bool hasAny(List<String> ws) => ws.any((w) => lower.contains(w));
+  if (hasAny(['beginner', 'newbie', 'shuru', 'start from', 'ekdom notun'])) {
+    intent = 'beginner';
+  } else if (hasAny(['kivabe', 'kemne', 'how ', 'how to', 'guide',
+      'tutorial', 'shikhte', 'learn'])) {
+    intent = 'how-to';
+  } else if (hasAny(['keno', 'ken ', 'why '])) {
+    intent = 'why';
+  } else if (hasAny(['best', 'top ', 'list', 'sera', 'shobcheye'])) {
+    intent = 'list';
+  } else if (hasAny(['tips', 'trick', 'hack'])) {
+    intent = 'tips';
+  }
+
+  final topics = <String>[];
+  final tags = <({String label, String slug})>[];
+  void addTag(String label, String slug) {
+    if (slug.length < 2) return;
+    if (!tags.any((t) => t.slug == slug)) {
+      tags.add((label: label, slug: slug));
+    }
+  }
+
+  for (final (triggers, label, slugs) in _topicMap) {
+    final hit = triggers.any((t) =>
+        t.startsWith(' ') || t.endsWith(' ')
+            ? lower.contains(t)
+            : lower.contains(t));
+    if (!hit) continue;
+    topics.add(label);
+    for (final slug in slugs) {
+      addTag(label, slug);
+    }
+    if (topics.length >= 3) break;
+  }
+
+  // The meaningful phrase itself, then bigrams, then single keywords:
+  // "flutter state management" -> flutter-state-management,
+  // flutter-state, state-management, flutter, state, management.
+  if (keywords.length >= 2 && keywords.length <= 4) {
+    addTag(_titleOf(keywords.join('-')), keywords.join('-'));
+  }
+  for (var i = 0; i + 1 < keywords.length && tags.length < 7; i++) {
+    final slug = '${keywords[i]}-${keywords[i + 1]}';
+    addTag(_titleOf(slug), slug);
+  }
+  for (final k in keywords) {
+    if (tags.length >= 7) break;
+    if (k.length > 3) addTag(_titleOf(k), k);
+  }
+  if (tags.isEmpty && keywords.isNotEmpty) {
+    addTag(_titleOf(keywords.first), keywords.first);
+  }
+
+  return SearchUnderstanding(
+    original: original,
+    keywords: keywords,
+    topics: topics,
+    tags: tags.take(7).toList(),
+    intent: intent,
+  );
+}
+
+const _intentWords = <String, List<String>>{
+  'how-to': ['how', 'guide', 'tutorial', 'steps', 'learn'],
+  'why': ['why'],
+  'list': ['best', 'top', 'ways', 'tips'],
+  'beginner': ['beginner', 'start', 'getting started', 'basics'],
+  'tips': ['tips', 'tricks', 'hacks'],
+};
+
+/// Score fetched/local stories against the understood query:
+/// exact phrase and keyword hits in the title count most, then
+/// category/tag match, intent words, and a little recency.
+List<FeedItem> rankSearchResults(
+    List<FeedItem> items, SearchUnderstanding u) {
+  final phrase = u.keywords.join(' ');
+  final tagSlugs = u.tags.map((t) => t.slug).toSet();
+  final intentWords = _intentWords[u.intent] ?? const <String>[];
+  double score(FeedItem i) {
+    final title = i.title.toLowerCase();
+    final excerpt = (i.excerpt ?? '').toLowerCase();
+    final cats = i.categories.map(_slugOf).toSet();
+    var s = 0.0;
+    if (phrase.length > 3) {
+      if (title.contains(phrase)) s += 50;
+      if (excerpt.contains(phrase)) s += 18;
+    }
+    for (final k in u.keywords) {
+      if (title.contains(k)) s += 12;
+      if (excerpt.contains(k)) s += 4;
+      if (cats.any((c) => c.contains(k))) s += 10;
+      if ((i.author ?? '').toLowerCase().contains(k)) s += 6;
+    }
+    if (tagSlugs.contains(i.interestSlug)) s += 8;
+    s += cats.intersection(tagSlugs).length * 14;
+    for (final w in intentWords) {
+      if (title.contains(w)) s += 9;
+    }
+    if (i.publishedAt != null) {
+      final days = DateTime.now().difference(i.publishedAt!).inDays;
+      if (days < 2) {
+        s += 6;
+      } else if (days < 7) {
+        s += 4;
+      } else if (days < 30) {
+        s += 2;
+      }
+    }
+    if (i.image != null) s += 1;
+    return s;
+  }
+
+  final scored = [for (final i in items) (item: i, score: score(i))];
+  scored.sort((a, b) {
+    final byScore = b.score.compareTo(a.score);
+    if (byScore != 0) return byScore;
+    final da = a.item.publishedAt, db = b.item.publishedAt;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  });
+  return scored.map((e) => e.item).take(40).toList();
+}
+
+/// Fetch every understood tag (cache-busted, so a re-search always
+/// pulls fresh stories), merge with local matches, rank by relevance.
+Future<List<FeedItem>> fetchSmartSearch(
+  SearchUnderstanding u, {
+  List<FeedItem> local = const [],
+}) async {
+  final fetched = await Future.wait(u.tags.map((t) async {
+    try {
+      return await fetchTagFeed(t.label, t.slug);
+    } catch (_) {
+      return <FeedItem>[];
+    }
+  }));
+  final seen = <String>{};
+  final merged = <FeedItem>[];
+  for (final list in [...fetched, local]) {
+    for (final item in list) {
+      if (seen.add(item.url)) merged.add(item);
+    }
+  }
+  return rankSearchResults(merged, u);
 }
