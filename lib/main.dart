@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute, CupertinoPageTransitionsBuilder;
 import 'package:flutter/services.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'extract.dart';
@@ -74,14 +75,8 @@ class _ShimmerState extends State<ShimmerBox> with SingleTickerProviderStateMixi
      gradient:LinearGradient(begin:Alignment(-1+2*c.value,0),end:Alignment(1+2*c.value,0),
        colors:[paper,cream,paper]))));}
 
-PageRoute<T> springRoute<T>(Widget page)=>PageRouteBuilder<T>(
-  transitionDuration:dStd,reverseTransitionDuration:dExit,
-  pageBuilder:(_,__,___)=>page,
-  transitionsBuilder:(_,anim,__,child){
-    final curved=CurvedAnimation(parent:anim,curve:springSoft,reverseCurve:easeIn);
-    return FadeTransition(opacity:curved,child:SlideTransition(
-      position:Tween(begin:const Offset(.06,.02),end:Offset.zero).animate(curved),
-      child:ScaleTransition(scale:Tween(begin:.98,end:1.0).animate(curved),child:child)));});
+// iPhone transition: full slide-in, previous page parallax, edge swipe-back.
+PageRoute<T> springRoute<T>(Widget page)=>CupertinoPageRoute<T>(builder:(_)=>page);
 
 
 class Prefs {
@@ -149,6 +144,10 @@ class _AppState extends State<MuktoPathApp> {
           scaffoldBackgroundColor: cream,
           colorScheme: ColorScheme.fromSeed(seedColor: orange, surface: paper),
           fontFamily: 'serif',
+          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          }),
         ),
         home: ready
             ? (onboarded ? const HomePage() : OnboardingPage(onDone: () => setState(() => onboarded = true)))
@@ -207,7 +206,11 @@ class _PressState extends State<Press> {
   bool down = false;
   @override
   Widget build(BuildContext context) => GestureDetector(
-        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap == null ? null : () {
+          HapticFeedback.selectionClick();
+          widget.onTap!();
+        },
         onTapDown: (_) => setState(() => down = true),
         onTapUp: (_) => setState(() => down = false),
         onTapCancel: () => setState(() => down = false),
@@ -225,6 +228,7 @@ class CornerMarks extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(children: [
         child,
+        const IgnorePointer(child: SizedBox.expand()),
         for (final a in [
           Alignment.topLeft,
           Alignment.topRight,
@@ -239,7 +243,7 @@ class CornerMarks extends StatelessWidget {
                       child: SizedBox(
                           width: 14,
                           height: 14,
-                          child: CustomPaint(painter: _CornerPainter(a)))))),
+                          child: IgnorePointer(child: CustomPaint(painter: _CornerPainter(a))))))),
       ]);
 }
 
@@ -283,7 +287,7 @@ class _MorphTabBar extends StatelessWidget{
           AnimatedPositioned(duration:dStd,curve:spring,left:tab*w+6,top:8,width:w-12,height:56,
             child:Container(decoration:BoxDecoration(color:orange.withValues(alpha:.16),borderRadius:BorderRadius.circular(999)))),
           Row(children:[for(int i=0;i<4;i++) Expanded(child:Press(onTap:()=>onTap(i),
-            child:SizedBox(height:72,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+            child:SizedBox(height:72,width:double.infinity,child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
               AnimatedScale(scale:tab==i?1.18:1,duration:dStd,curve:spring,
                 child:AnimatedSwitcher(duration:dMicro,transitionBuilder:(c,a)=>ScaleTransition(scale:a,child:c),
                   child:Icon(tab==i?items[i].$2:items[i].$1,key:ValueKey(tab==i),color:tab==i?orange:muted,size:23))),
@@ -303,13 +307,15 @@ class OnboardingPage extends StatefulWidget{
 class _OnboardingState extends State<OnboardingPage>{
   final page=PageController(); int step=0;
   final nameCtrl=TextEditingController();
-  int themePick=0; bool checked1=false,checked2=false,checked3=false;
+  int themePick=0; bool checked1=false,checked2=false,checked3=false,permCheck=false;
   static const total=5;
-  void next(){ if(step<total-1){page.nextPage(duration:dStd,curve:springSoft);} else finish(); }
+  void next(){ HapticFeedback.lightImpact(); if(step<total-1){page.animateToPage(step+1,duration:const Duration(milliseconds:420),curve:Curves.easeOutCubic);} else finish(); }
   void finish(){ Store.p.setBool('onboarded',true);
     if(nameCtrl.text.trim().isNotEmpty) Store.p.setString('name',nameCtrl.text.trim());
     Store.p.setInt('theme',themePick); widget.onDone(); }
-  Widget checkRow(bool v,String t,VoidCallback onTap)=>Press(onTap:onTap,child:Container(
+  Widget checkRow(bool v,String t,VoidCallback onTap)=>Material(color:Colors.transparent,child:InkWell(
+    onTap:(){HapticFeedback.selectionClick();onTap();},borderRadius:BorderRadius.circular(18),
+    child:Container(
     margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(15),
     decoration:BoxDecoration(color:paper,borderRadius:BorderRadius.circular(18),
       border:Border.all(color:v?orange:espresso.withValues(alpha:.1),width:v?2:1)),
@@ -320,7 +326,7 @@ class _OnboardingState extends State<OnboardingPage>{
         child:v?const Icon(Icons.check,color:cream,size:17):null),
       const SizedBox(width:12),
       Expanded(child:Text(t,style:TextStyle(fontSize:15,height:1.45,color:espresso,
-        fontWeight:v?FontWeight.w700:FontWeight.w500)))])));
+        fontWeight:v?FontWeight.w700:FontWeight.w500)))]))));
   Widget pageWrap(int i,IconData icon,String title,String body,Widget extra)=>Padding(
     padding:const EdgeInsets.fromLTRB(28,24,28,12),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -334,7 +340,7 @@ class _OnboardingState extends State<OnboardingPage>{
       const SizedBox(height:24),
       StaggerIn(index:3,child:extra),
     ]));
-  @override Widget build(BuildContext context)=>Scaffold(body:CornerMarks(child:SafeArea(child:Column(children:[
+  @override Widget build(BuildContext context)=>AnimatedContainer(duration:dStd,curve:easeOut,color:[cream,sepiaBg,darkBg][themePick],child:Scaffold(backgroundColor:Colors.transparent,body:CornerMarks(child:SafeArea(child:Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(24,18,24,6),child:Row(children:[
       const LogoMark(size:36),const SizedBox(width:10),
       const Text('মুক্তপাঠ',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:espresso)),
@@ -347,7 +353,7 @@ class _OnboardingState extends State<OnboardingPage>{
         duration:dStd,curve:spring,height:5,margin:EdgeInsets.only(right:i<total-1?7:0),
         decoration:BoxDecoration(color:i<=step?orange:espresso.withValues(alpha:.12),
           borderRadius:BorderRadius.circular(999))))])),
-    Expanded(child:PageView(controller:page,physics:const BouncingScrollPhysics(),
+    Expanded(child:PageView(controller:page,physics:const PageScrollPhysics(),
       onPageChanged:(i)=>setState(()=>step=i),children:[
       pageWrap(0,Icons.menu_book,'Read wall-free.','Paste any Medium link. MuktoPath opens the whole story — no paywall, no clutter, just the words.',
         const Text('Swipe to see how it works →',style:TextStyle(color:orange,fontWeight:FontWeight.w700))),
@@ -371,16 +377,19 @@ class _OnboardingState extends State<OnboardingPage>{
                 const SizedBox(height:5),Text(label,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700))])))]),
         ])),
       pageWrap(3,Icons.lock_outline,'One permission, honestly.','MuktoPath needs internet to fetch the article you paste. Clipboard is read only when you tap Paste link — never in the background. No account, no tracking, your library stays on this phone.',
-        checkRow(checked1,'Internet for fetching articles',()=>setState(()=>checked1=!checked1))),
+        checkRow(permCheck,'Internet for fetching articles',()=>setState(()=>permCheck=!permCheck))),
       pageWrap(4,Icons.check_circle,'You are ready.','Saved articles, notes, PDF export and reading themes are inside. Happy reading, wall-free.',
         const SuccessToast('Setup complete')),
     ])),
     Padding(padding:const EdgeInsets.fromLTRB(24,8,24,26),child:Row(children:[
       // morph dots
-      Row(children:[for(int i=0;i<total;i++) AnimatedContainer(duration:dStd,curve:spring,
-        width:i==step?26:8,height:8,margin:const EdgeInsets.only(right:6),
+      Row(children:[for(int i=0;i<total;i++) GestureDetector(behavior:HitTestBehavior.opaque,
+        onTap:()=>page.animateToPage(i,duration:const Duration(milliseconds:420),curve:Curves.easeOutCubic),
+        child:Padding(padding:const EdgeInsets.symmetric(vertical:14,horizontal:3),
+        child:AnimatedContainer(duration:dStd,curve:spring,
+        width:i==step?26:8,height:8,
         decoration:BoxDecoration(color:i==step?orange:espresso.withValues(alpha:.18),
-          borderRadius:BorderRadius.circular(999)))]),
+          borderRadius:BorderRadius.circular(999)))))]),
       const Spacer(),
       Press(onTap:next,child:AnimatedContainer(duration:dStd,curve:spring,
         padding:const EdgeInsets.symmetric(horizontal:28,vertical:15),
@@ -391,7 +400,7 @@ class _OnboardingState extends State<OnboardingPage>{
           const SizedBox(width:8),
           Icon(step==total-1?Icons.menu_book:Icons.arrow_forward,color:cream,size:18)]))),
     ])),
-  ]))));
+  ])))));
 }
 
 class HomePage extends StatefulWidget {
@@ -637,6 +646,7 @@ class _HomeState extends State<HomePage> {
 
   Widget _notesPage() {
     final notes = Store.list('notes');
+    final hls = Store.list('highlights');
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
       const Text('Notes',
           style: TextStyle(
@@ -645,9 +655,29 @@ class _HomeState extends State<HomePage> {
       const Text('Your notes on articles you read.',
           style: TextStyle(color: muted, height: 1.6)),
       const SizedBox(height: 24),
-      if (notes.isEmpty)
-        const Text('No notes yet. Add one from the reader.',
+      if (notes.isEmpty && hls.isEmpty)
+        const Text('No notes yet. Add one from the reader, or long-press a line to highlight it.',
             style: TextStyle(color: muted)),
+      if (hls.isNotEmpty) ...[
+        const Text('Highlights',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: espresso)),
+        const SizedBox(height: 10),
+        for (final h in hls.take(30))
+          Container(margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: paper,
+                borderRadius: BorderRadius.circular(14),
+                border: const Border(left: BorderSide(color: Color(0xFFFFD54F), width: 4))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(h['text'] ?? '', style: const TextStyle(height: 1.55, color: espresso)),
+              const SizedBox(height: 5),
+              Text(h['title'] ?? '', style: const TextStyle(fontSize: 12, color: muted)),
+            ])),
+        const SizedBox(height: 18),
+        const Text('Notes',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: espresso)),
+        const SizedBox(height: 10),
+      ],
       for (final n in notes)
         Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -736,6 +766,100 @@ class _ReaderState extends State<ReaderPage> {
   bool serif = true;
   final scroll = ScrollController();
   double progress = 0;
+  String selectedText = '';
+  List<Map<String, dynamic>> get highlights => Store.list('highlights')
+      .where((e) => e['url'] == widget.article.url).toList();
+  static const hlColors = <String, Color>{
+    'yellow': Color(0xFFFFD54F), 'orange': Color(0xFFFFAB6B),
+    'pink': Color(0xFFF48FB1), 'green': Color(0xFFA5D6A7),
+  };
+
+  Future<void> addHighlight(String color) async {
+    final t = selectedText.trim();
+    if (t.isEmpty) return;
+    final all = Store.list('highlights');
+    if (!all.any((e) => e['url'] == widget.article.url && e['text'] == t)) {
+      all.insert(0, {'url': widget.article.url, 'title': widget.article.title,
+        'text': t, 'color': color, 'at': DateTime.now().toIso8601String()});
+      await Store.setList('highlights', all);
+    }
+    if (mounted) { setState(() {}); showSuccess(context, 'Highlighted'); }
+  }
+
+  void highlightsSheet() {
+    showModalBottomSheet(context: context, isScrollControlled: true,
+      showDragHandle: true, backgroundColor: paper,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (_) => StatefulBuilder(builder: (context, setS) {
+        final hs = highlights;
+        return Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 36),
+          child: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Highlights (${hs.length})', style: const TextStyle(
+                fontSize: 20, fontWeight: FontWeight.w800, color: espresso)),
+            const SizedBox(height: 6),
+            const Text('Long-press any line in the article, then tap a colour.',
+                style: TextStyle(color: muted, height: 1.5)),
+            const SizedBox(height: 16),
+            if (hs.isEmpty) const Text('No highlights yet in this article.',
+                style: TextStyle(color: muted)),
+            Flexible(child: ListView(shrinkWrap: true, children: [
+              for (final h in hs) Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: cream,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border(left: BorderSide(width: 4,
+                        color: hlColors[h['color']] ?? hlColors['yellow']!))),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Text(h['text'] ?? '',
+                      style: const TextStyle(height: 1.55, color: espresso))),
+                  IconButton(icon: const Icon(Icons.delete_outline, size: 20),
+                    onPressed: () async {
+                      final all = Store.list('highlights')
+                        ..removeWhere((e) => e['url'] == h['url'] &&
+                            e['text'] == h['text'] && e['at'] == h['at']);
+                      await Store.setList('highlights', all);
+                      setS(() {}); setState(() {});
+                    }),
+                ])),
+            ])),
+          ]));
+      }));
+  }
+
+  // Paint saved highlights inside the article text.
+  TextSpan richSpan(String text, TextStyle style) {
+    final hs = highlights.where((h) =>
+        (h['text'] as String? ?? '').isNotEmpty && text.contains(h['text'])).toList()
+      ..sort((a, b) => (b['text'] as String).length.compareTo((a['text'] as String).length));
+    if (hs.isEmpty) return TextSpan(text: text, style: style);
+    var spans = <TextSpan>[TextSpan(text: text, style: style)];
+    for (final h in hs) {
+      final needle = h['text'] as String;
+      final bg = (hlColors[h['color']] ?? hlColors['yellow']!)
+          .withValues(alpha: theme == ReadTheme.dark ? .38 : .55);
+      final next = <TextSpan>[];
+      for (final sp in spans) {
+        final t = sp.text ?? '';
+        if (sp.style?.backgroundColor != null || !t.contains(needle)) {
+          next.add(sp); continue;
+        }
+        var i = 0;
+        while (true) {
+          final j = t.indexOf(needle, i);
+          if (j < 0) { if (i < t.length) next.add(TextSpan(text: t.substring(i), style: sp.style)); break; }
+          if (j > i) next.add(TextSpan(text: t.substring(i, j), style: sp.style));
+          next.add(TextSpan(text: needle,
+              style: sp.style?.copyWith(backgroundColor: bg)));
+          i = j + needle.length;
+        }
+      }
+      spans = next;
+    }
+    return TextSpan(children: spans, style: style);
+  }
 
   @override
   void initState() {
@@ -886,7 +1010,8 @@ class _ReaderState extends State<ReaderPage> {
                             Store.p.setDouble('fontSize', fontSize);
                           })),
                       icon: const Icon(Icons.text_decrease)),
-                  Text('${fontSize.round()}'),
+                  Text('${fontSize.round()}',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
                   IconButton(
                       onPressed: () => setS(() => setState(() {
                             fontSize = (fontSize + 1).clamp(15, 26);
@@ -894,6 +1019,12 @@ class _ReaderState extends State<ReaderPage> {
                           })),
                       icon: const Icon(Icons.text_increase)),
                 ]),
+                Slider(value: fontSize, min: 15, max: 26, divisions: 11,
+                    activeColor: orange,
+                    onChanged: (v) => setS(() => setState(() {
+                          fontSize = v;
+                          Store.p.setDouble('fontSize', v);
+                        }))),
                 Row(children: [
                   const Text('Line height', style: TextStyle(color: espresso)),
                   const Spacer(),
@@ -974,42 +1105,40 @@ class _ReaderState extends State<ReaderPage> {
     );
   }
 
-  Widget block(Block b) {
+  Widget block(Block b, {bool dropCap = false}) {
     final base = TextStyle(
         fontSize: fontSize,
         height: lineHeight,
+        letterSpacing: .1,
         color: ink,
         fontFamily: serif ? 'serif' : null);
     switch (b.kind) {
       case 'h2':
         return Padding(
             padding: const EdgeInsets.only(top: 28, bottom: 10),
-            child: Text(b.text,
-                style: base.copyWith(
+            child: Text.rich(richSpan(b.text, base.copyWith(
                     fontSize: fontSize + 7,
                     fontWeight: FontWeight.w800,
-                    height: 1.3)));
+                    height: 1.3))));
       case 'h3':
         return Padding(
             padding: const EdgeInsets.only(top: 22, bottom: 8),
-            child: Text(b.text,
-                style: base.copyWith(
+            child: Text.rich(richSpan(b.text, base.copyWith(
                     fontSize: fontSize + 4,
                     fontWeight: FontWeight.w800,
-                    height: 1.35)));
+                    height: 1.35))));
       case 'h4':
         return Padding(
             padding: const EdgeInsets.only(top: 18, bottom: 6),
             child:
-                Text(b.text, style: base.copyWith(fontWeight: FontWeight.w800)));
+                Text.rich(richSpan(b.text, base.copyWith(fontWeight: FontWeight.w800))));
       case 'quote':
         return Container(
             margin: const EdgeInsets.symmetric(vertical: 14),
             padding: const EdgeInsets.only(left: 16),
             decoration: const BoxDecoration(
                 border: Border(left: BorderSide(color: orange, width: 3))),
-            child: Text(b.text,
-                style: base.copyWith(fontStyle: FontStyle.italic)));
+            child: Text.rich(richSpan(b.text, base.copyWith(fontStyle: FontStyle.italic))));
       case 'li':
       case 'oli':
         return Padding(
@@ -1018,7 +1147,7 @@ class _ReaderState extends State<ReaderPage> {
               Text(b.kind == 'li' ? '•  ' : '–  ',
                   style:
                       base.copyWith(color: orange, fontWeight: FontWeight.w800)),
-              Expanded(child: Text(b.text, style: base)),
+              Expanded(child: Text.rich(richSpan(b.text, base))),
             ]));
       case 'pre':
         return Container(
@@ -1050,9 +1179,18 @@ class _ReaderState extends State<ReaderPage> {
                     fontSize: fontSize - 5,
                     color: ink.withValues(alpha: .6))));
       default:
+        if (dropCap && b.text.length > 40) {
+          return Padding(padding: const EdgeInsets.only(bottom: 18),
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: b.text[0], style: base.copyWith(
+                  fontSize: fontSize * 2.6, height: 1.0, color: orange,
+                  fontWeight: FontWeight.w800)),
+              richSpan(b.text.substring(1), base),
+            ])));
+        }
         return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: SelectableText(b.text, style: base));
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Text.rich(richSpan(b.text, base)));
     }
   }
 
@@ -1074,6 +1212,11 @@ class _ReaderState extends State<ReaderPage> {
                 child: Icon(saved ? Icons.bookmark : Icons.bookmark_border,
                   key: ValueKey(saved), color: saved ? orange : ink)),
               onPressed: toggleSave),
+          IconButton(
+              icon: Badge(isLabelVisible: highlights.isNotEmpty,
+                  label: Text('${highlights.length}'),
+                  child: const Icon(Icons.highlight_outlined)),
+              onPressed: highlightsSheet),
           IconButton(
               icon: const Icon(Icons.sticky_note_2_outlined),
               onPressed: addNote),
@@ -1102,10 +1245,35 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
                 backgroundColor: ink.withValues(alpha: .08),
                 color: orange))),
       ),
-      body: ListView(
+      body: Stack(children: [
+      SelectionArea(
+        onSelectionChanged: (c) => selectedText = c?.plainText ?? '',
+        contextMenuBuilder: (context, editableTextState) {
+          Widget dot(String name) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () { addHighlight(name); editableTextState.hideToolbar(); },
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
+              child: Container(width: 26, height: 26, decoration: BoxDecoration(
+                  color: hlColors[name], shape: BoxShape.circle,
+                  border: Border.all(color: espresso.withValues(alpha: .25))))));
+          return AdaptiveTextSelectionToolbar(
+            anchors: editableTextState.contextMenuAnchors,
+            children: [
+              dot('yellow'), dot('orange'), dot('pink'), dot('green'),
+              TextButton(onPressed: () {
+                  Clipboard.setData(ClipboardData(text: selectedText));
+                  editableTextState.hideToolbar();
+                  showSuccess(context, 'Copied');
+                }, child: const Text('Copy')),
+              TextButton(onPressed: () {
+                  editableTextState.hideToolbar(); addNote();
+                }, child: const Text('Note')),
+            ]);
+        },
+        child: ListView(
         physics: const BouncingScrollPhysics(),
         controller: scroll,
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 64),
+        padding: const EdgeInsets.fromLTRB(26, 22, 26, 96),
         children: [
           Text(a.title,
               style: TextStyle(
@@ -1139,7 +1307,10 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
                     errorBuilder: (_, __, ___) => const SizedBox.shrink())),
           ],
           const SizedBox(height: 26),
-          for (final b in a.blocks) block(b),
+          for (int i = 0; i < a.blocks.length; i++)
+            block(a.blocks[i],
+                dropCap: a.blocks[i].kind == 'p' &&
+                    a.blocks.take(i).every((e) => e.kind != 'p')),
           const SizedBox(height: 32),
           const Center(child: LogoMark(size: 36)),
           const SizedBox(height: 10),
@@ -1147,7 +1318,20 @@ nativeCh.invokeMethod('openUrl', {'url': a.url});
               textAlign: TextAlign.center,
               style: TextStyle(color: ink.withValues(alpha: .55), fontSize: 13)),
         ],
-      ),
+      )),
+      Positioned(left: 0, right: 0, bottom: 18,
+        child: Center(child: IgnorePointer(child: AnimatedContainer(
+          duration: dStd, curve: spring,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(color: espresso.withValues(alpha: .92),
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: [BoxShadow(color: espresso.withValues(alpha: .25),
+                  blurRadius: 18, offset: const Offset(0, 6))]),
+          child: Text('${(progress * 100).round()}%  ·  '
+              '${((1 - progress) * a.readTime).ceil()} min left  ·  long-press to highlight',
+              style: const TextStyle(color: cream, fontSize: 12.5,
+                  fontWeight: FontWeight.w700)))))),
+      ]),
     ));
   }
 }
