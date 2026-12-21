@@ -9,6 +9,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'extract.dart';
 import 'cute_font.dart';
 import 'fonts.dart';
+import 'app_fonts.dart';
 
 Future<void> _loadFont(String family, String b64) async {
   final loader = FontLoader(family)
@@ -24,6 +25,11 @@ void main() async {
     _loadFont('Fredoka', fredokaBase64),
     _loadFont('JetBrainsMono', jetbrainsMonoBase64),
     _loadFont('Baloo', baloo2Base64),
+    _loadFont('Poppins', poppinsBase64),
+    _loadFont('Playfair', playfairBase64),
+    _loadFont('SpaceGrotesk', spaceGroteskBase64),
+    _loadFont('HindSiliguri', hindSiliguriBase64),
+    _loadFont('Comfortaa', comfortaaBase64),
   ]);
   runApp(const MuktoPathApp());
 }
@@ -36,7 +42,27 @@ const readFonts = <(String, String?)>[
   ('Rounded', 'Fredoka'),
   ('Cute', 'Baloo'),
   ('Mono', 'JetBrainsMono'),
+  ('Poppins', 'Poppins'),
+  ('Playfair', 'Playfair'),
+  ('Grotesk', 'SpaceGrotesk'),
+  ('Bangla', 'HindSiliguri'),
+  ('Comfort', 'Comfortaa'),
 ];
+// Whole-app UI font choices (Customize page). Null family = system sans.
+const appFonts = <(String, String?)>[
+  ('Serif', 'serif'),
+  ('Sans', null),
+  ('Lora', 'Lora'),
+  ('Poppins', 'Poppins'),
+  ('Playfair', 'Playfair'),
+  ('Grotesk', 'SpaceGrotesk'),
+  ('Rounded', 'Fredoka'),
+  ('Cute', 'Baloo'),
+  ('Comfort', 'Comfortaa'),
+  ('Bangla', 'HindSiliguri'),
+  ('Mono', 'JetBrainsMono'),
+];
+final appFontNotifier = ValueNotifier<String?>('serif');
 String? fontFamilyOf(String name) =>
     readFonts.firstWhere((f) => f.$1 == name, orElse: () => readFonts.first).$2;
 
@@ -190,13 +216,17 @@ class SwissBackdrop extends StatelessWidget {
           child: Text(ghost, style: TextStyle(fontSize: 150, height: 1,
               fontWeight: FontWeight.w800,
               color: espresso.withValues(alpha: .045)))),
-        Positioned(right: 26, top: 118,
-          child: Container(width: 74, height: 74,
+        // Decorative ring stays in the background, behind the title,
+        // soft and partly off-screen so it never covers the text.
+        Positioned(right: -22, top: 92,
+          child: Container(width: 84, height: 84,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              border: Border.all(color: orange.withValues(alpha: .35), width: 2)))),
-        Positioned(right: 58, top: 150,
-          child: Container(width: 12, height: 12,
-            decoration: BoxDecoration(color: orange, shape: BoxShape.circle))),
+              border: Border.all(color: orange.withValues(alpha: .16), width: 2)))),
+        Positioned(right: 34, top: 128,
+          child: Container(width: 9, height: 9,
+            decoration: BoxDecoration(
+                color: orange.withValues(alpha: .45),
+                shape: BoxShape.circle))),
       ]));
 }
 class _GridPainter extends CustomPainter {
@@ -346,11 +376,15 @@ class _AppState extends State<MuktoPathApp> {
   void initState() {
     super.initState();
     accentNotifier.addListener(() { if (mounted) setState(() {}); });
+    appFontNotifier.addListener(() { if (mounted) setState(() {}); });
     Store.init().then((_) {
       final ai = Store.p.getInt('accent') ?? 0;
       if (ai >= 0 && ai < accentChoices.length) {
         accentNotifier.value = accentChoices[ai].$2;
       }
+      final af = Store.p.getString('appFont') ?? 'Serif';
+      appFontNotifier.value =
+          appFonts.firstWhere((f) => f.$1 == af, orElse: () => appFonts.first).$2;
       setState(() { ready = true; onboarded = Store.p.getBool('onboarded') ?? false; });
     });
   }
@@ -363,7 +397,7 @@ class _AppState extends State<MuktoPathApp> {
           useMaterial3: true,
           scaffoldBackgroundColor: cream,
           colorScheme: ColorScheme.fromSeed(seedColor: orange, surface: paper),
-          fontFamily: 'serif',
+          fontFamily: appFontNotifier.value,
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
             TargetPlatform.android: SwipeTransitionsBuilder(),
             TargetPlatform.iOS: SwipeTransitionsBuilder(),
@@ -470,12 +504,16 @@ class _RiseInState extends State<_RiseIn> with SingleTickerProviderStateMixin {
 }
 
 double _textWidth(BuildContext context, String text, TextStyle style) {
+  // Measure with the inherited style merged in: the rendered Text picks
+  // up the theme/app font, so measuring the bare style clips the line.
+  final merged = DefaultTextStyle.of(context).style.merge(style);
   final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(text: text, style: merged),
       textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1)
     ..layout();
-  return tp.width;
+  return tp.width + 2;
 }
 
 class _WipeLine extends StatelessWidget {
@@ -631,8 +669,13 @@ class _MotionTitleState extends State<MotionTitle>
                                       final incoming =
                                           (child.key as ValueKey).value ==
                                               phrase;
+                                      // Outgoing leaves first, incoming
+                                      // arrives after: no readable overlap.
+                                      final op = incoming
+                                          ? ((v - .45) / .55).clamp(0.0, 1.0)
+                                          : ((v - .45) / .55).clamp(0.0, 1.0);
                                       return Opacity(
-                                          opacity: v.clamp(0.0, 1.0),
+                                          opacity: op,
                                           child: Transform.translate(
                                               offset: Offset(
                                                   0,
@@ -2663,13 +2706,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
-    final fontName = Store.p.getString('readFont') ?? 'Serif';
-    final themeIdx = Store.p.getInt('theme') ?? 0;
-    final accentIdx = Store.p.getInt('accent') ?? 0;
-    final fontSize = Store.p.getDouble('fontSize') ?? 19;
     return ListView(physics: const BouncingScrollPhysics(), padding: const EdgeInsets.fromLTRB(24, 28, 24, 32), children: [
       const PageHead('MAKE IT YOURS', 'Settings',
-          'Fonts, colours and reading comfort.'),
+          'Your name, your look, your data.'),
       const SizedBox(height: 28),
       TextFormField(
         initialValue: Store.p.getString('name') ?? '',
@@ -2677,144 +2716,44 @@ class _SettingsState extends State<SettingsPage> {
             labelText: 'Your name', border: OutlineInputBorder()),
         onChanged: (v) => Store.p.setString('name', v),
       ),
-      const SizedBox(height: 32),
-      const SectionHead('01', 'Reading font'),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final f in readFonts)
-          ChoiceChip(
-              label: Text(f.$1,
-                  style: TextStyle(fontFamily: f.$2, fontSize: 16)),
-              selected: fontName == f.$1,
-              selectedColor: orange.withValues(alpha: .25),
-              onSelected: (_) => setState(
-                  () => Store.p.setString('readFont', f.$1))),
-      ]),
-      const SizedBox(height: 14),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: paper,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: espresso.withValues(alpha: .08))),
-        child: Text('The quick brown fox reads at dawn, wall-free.',
-            style: TextStyle(
-                fontFamily: fontFamilyOf(fontName),
-                fontSize: fontSize, height: 1.6, color: espresso)),
+      const SizedBox(height: 28),
+      // Customize opens its own page: app font, reading font,
+      // accent, theme and reading comfort all live there.
+      Press(
+        onTap: () => Navigator.of(context)
+            .push(springRoute(const CustomizePage())),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+              color: espresso, borderRadius: BorderRadius.circular(24)),
+          child: Row(children: [
+            Container(
+              width: 52, height: 52,
+              decoration: BoxDecoration(
+                  color: orange, borderRadius: BorderRadius.circular(16)),
+              child: const Icon(Icons.tune, color: Colors.white, size: 28),
+            ),
+            const SizedBox(width: 16),
+            const Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Customize',
+                        style: TextStyle(
+                            color: cream,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800)),
+                    SizedBox(height: 3),
+                    Text('App font, reading font, accent, theme',
+                        style: TextStyle(color: Color(0xFFCBBBA9), height: 1.4)),
+                  ]),
+            ),
+            const Icon(Icons.arrow_forward_ios, color: cream, size: 18),
+          ]),
+        ),
       ),
-      const SizedBox(height: 28),
-      const SectionHead('02', 'Accent colour'),
-      Wrap(spacing: 14, runSpacing: 10, children: [
-        for (int i = 0; i < accentChoices.length; i++)
-          Press(
-              onTap: () => setState(() {
-                    accentNotifier.value = accentChoices[i].$2;
-                    Store.p.setInt('accent', i);
-                  }),
-              child: Column(children: [
-                Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                        color: accentChoices[i].$2,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: accentIdx == i
-                                ? espresso
-                                : Colors.transparent,
-                            width: 3))),
-                const SizedBox(height: 5),
-                Text(accentChoices[i].$1,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700,
-                        color: espresso)),
-              ])),
-      ]),
-      const SizedBox(height: 28),
-      const SectionHead('03', 'Reading theme'),
-      Row(children: [
-        for (final (label, idx, c) in [
-          ('Light', 0, paper),
-          ('Sepia', 1, sepiaBg),
-          ('Dark', 2, darkBg),
-        ])
-          Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Press(
-                  onTap: () =>
-                      setState(() => Store.p.setInt('theme', idx)),
-                  child: Column(children: [
-                    Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: themeIdx == idx
-                                    ? orange
-                                    : espresso.withValues(alpha: .2),
-                                width: themeIdx == idx ? 3 : 1))),
-                    const SizedBox(height: 5),
-                    Text(label,
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700,
-                            color: espresso)),
-                  ]))),
-      ]),
-      const SizedBox(height: 28),
-      const SectionHead('04', 'Text size'),
-      Row(children: [
-        const Icon(Icons.text_decrease, color: muted),
-        Expanded(child: Slider(
-            value: fontSize, min: 15, max: 26, divisions: 11,
-            activeColor: orange,
-            onChanged: (v) =>
-                setState(() => Store.p.setDouble('fontSize', v)))),
-        const Icon(Icons.text_increase, color: muted),
-        const SizedBox(width: 8),
-        SlidingNumber(fontSize.round(),
-            style: const TextStyle(fontWeight: FontWeight.w800)),
-      ]),
-      const SizedBox(height: 28),
-      SpringAccordion(
-        title: 'Reading comfort',
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Line height', style: TextStyle(color: espresso)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, children: [
-            for (final (label, v) in [('Cozy', 1.65), ('Relaxed', 1.8), ('Loose', 2.0)])
-              ChoiceChip(
-                  label: Text(label),
-                  selected: (Store.p.getDouble('lineHeight') ?? 1.8) == v,
-                  selectedColor: orange.withValues(alpha: .25),
-                  onSelected: (_) =>
-                      setState(() => Store.p.setDouble('lineHeight', v))),
-          ]),
-          const SizedBox(height: 16),
-          const Text('Margins', style: TextStyle(color: espresso)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, children: [
-            for (final (label, v) in [('Wide', 18.0), ('Normal', 26.0), ('Narrow', 38.0)])
-              ChoiceChip(
-                  label: Text(label),
-                  selected: (Store.p.getDouble('margin') ?? 26) == v,
-                  selectedColor: orange.withValues(alpha: .25),
-                  onSelected: (_) =>
-                      setState(() => Store.p.setDouble('margin', v))),
-          ]),
-          const SizedBox(height: 14),
-          Row(children: [
-            const Text('Justify text', style: TextStyle(color: espresso)),
-            const Spacer(),
-            SpringSwitch(
-                value: Store.p.getBool('justify') ?? false,
-                onChanged: (v) =>
-                    setState(() => Store.p.setBool('justify', v))),
-          ]),
-        ]),
-      ),
-      const SizedBox(height: 28),
-      const SectionHead('05', 'Your data'),
+      const SizedBox(height: 36),
+      const SectionHead('01', 'Your data'),
       OutlinedButton.icon(
         onPressed: () async {
           await Store.setList('history', []);
@@ -2837,5 +2776,246 @@ class _SettingsState extends State<SettingsPage> {
             style: TextStyle(color: muted, height: 1.5))),
       ]),
     ]);
+  }
+}
+
+// All customization in one place, opened from Settings > Customize.
+class CustomizePage extends StatefulWidget {
+  const CustomizePage({super.key});
+  @override
+  State<CustomizePage> createState() => _CustomizeState();
+}
+
+class _CustomizeState extends State<CustomizePage> {
+  @override
+  Widget build(BuildContext context) {
+    final appFontName = Store.p.getString('appFont') ?? 'Serif';
+    final fontName = Store.p.getString('readFont') ?? 'Serif';
+    final themeIdx = Store.p.getInt('theme') ?? 0;
+    final accentIdx = Store.p.getInt('accent') ?? 0;
+    final fontSize = Store.p.getDouble('fontSize') ?? 19;
+    return Scaffold(
+      backgroundColor: cream,
+      body: Stack(children: [
+        const Positioned.fill(child: SwissBackdrop(ghost: 'Aa')),
+        SafeArea(
+          child: ListView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+              children: [
+                Row(children: [
+                  Press(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Container(
+                      width: 44, height: 44,
+                      decoration: BoxDecoration(
+                          color: paper,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: espresso.withValues(alpha: .1))),
+                      child: const Icon(Icons.arrow_back, color: espresso),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Text('Customize',
+                      style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: espresso)),
+                ]),
+                const SizedBox(height: 28),
+                const SectionHead('01', 'App font'),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final f in appFonts)
+                    ChoiceChip(
+                        label: Text(f.$1,
+                            style: TextStyle(fontFamily: f.$2, fontSize: 16)),
+                        selected: appFontName == f.$1,
+                        selectedColor: orange.withValues(alpha: .25),
+                        onSelected: (_) => setState(() {
+                              Store.p.setString('appFont', f.$1);
+                              appFontNotifier.value = f.$2;
+                            })),
+                ]),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                      color: paper,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                          color: espresso.withValues(alpha: .08))),
+                  child: const Text(
+                      'Path — Read any Medium article, wall-free.',
+                      style: TextStyle(
+                          fontSize: 18, height: 1.5, color: espresso)),
+                ),
+                const SizedBox(height: 28),
+                const SectionHead('02', 'Reading font'),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final f in readFonts)
+                    ChoiceChip(
+                        label: Text(f.$1,
+                            style: TextStyle(fontFamily: f.$2, fontSize: 16)),
+                        selected: fontName == f.$1,
+                        selectedColor: orange.withValues(alpha: .25),
+                        onSelected: (_) => setState(
+                            () => Store.p.setString('readFont', f.$1))),
+                ]),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                      color: paper,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                          color: espresso.withValues(alpha: .08))),
+                  child: Text('The quick brown fox reads at dawn, wall-free.',
+                      style: TextStyle(
+                          fontFamily: fontFamilyOf(fontName),
+                          fontSize: fontSize,
+                          height: 1.6,
+                          color: espresso)),
+                ),
+                const SizedBox(height: 28),
+                const SectionHead('03', 'Accent colour'),
+                Wrap(spacing: 14, runSpacing: 10, children: [
+                  for (int i = 0; i < accentChoices.length; i++)
+                    Press(
+                        onTap: () => setState(() {
+                              accentNotifier.value = accentChoices[i].$2;
+                              Store.p.setInt('accent', i);
+                            }),
+                        child: Column(children: [
+                          Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                  color: accentChoices[i].$2,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: accentIdx == i
+                                          ? espresso
+                                          : Colors.transparent,
+                                      width: 3))),
+                          const SizedBox(height: 5),
+                          Text(accentChoices[i].$1,
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: espresso)),
+                        ])),
+                ]),
+                const SizedBox(height: 28),
+                const SectionHead('04', 'Reading theme'),
+                Row(children: [
+                  for (final (label, idx, c) in [
+                    ('Light', 0, paper),
+                    ('Sepia', 1, sepiaBg),
+                    ('Dark', 2, darkBg),
+                  ])
+                    Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: Press(
+                            onTap: () =>
+                                setState(() => Store.p.setInt('theme', idx)),
+                            child: Column(children: [
+                              Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                      color: c,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: themeIdx == idx
+                                              ? orange
+                                              : espresso.withValues(alpha: .2),
+                                          width: themeIdx == idx ? 3 : 1))),
+                              const SizedBox(height: 5),
+                              Text(label,
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: espresso)),
+                            ]))),
+                ]),
+                const SizedBox(height: 28),
+                const SectionHead('05', 'Text size'),
+                Row(children: [
+                  const Icon(Icons.text_decrease, color: muted),
+                  Expanded(
+                      child: Slider(
+                          value: fontSize,
+                          min: 15,
+                          max: 26,
+                          divisions: 11,
+                          activeColor: orange,
+                          onChanged: (v) => setState(
+                              () => Store.p.setDouble('fontSize', v)))),
+                  const Icon(Icons.text_increase, color: muted),
+                  const SizedBox(width: 8),
+                  SlidingNumber(fontSize.round(),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                ]),
+                const SizedBox(height: 28),
+                SpringAccordion(
+                  title: 'Reading comfort',
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Line height',
+                            style: TextStyle(color: espresso)),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, children: [
+                          for (final (label, v) in [
+                            ('Cozy', 1.65),
+                            ('Relaxed', 1.8),
+                            ('Loose', 2.0)
+                          ])
+                            ChoiceChip(
+                                label: Text(label),
+                                selected:
+                                    (Store.p.getDouble('lineHeight') ?? 1.8) ==
+                                        v,
+                                selectedColor: orange.withValues(alpha: .25),
+                                onSelected: (_) => setState(() =>
+                                    Store.p.setDouble('lineHeight', v))),
+                        ]),
+                        const SizedBox(height: 16),
+                        const Text('Margins',
+                            style: TextStyle(color: espresso)),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, children: [
+                          for (final (label, v) in [
+                            ('Wide', 18.0),
+                            ('Normal', 26.0),
+                            ('Narrow', 38.0)
+                          ])
+                            ChoiceChip(
+                                label: Text(label),
+                                selected:
+                                    (Store.p.getDouble('margin') ?? 26) == v,
+                                selectedColor: orange.withValues(alpha: .25),
+                                onSelected: (_) => setState(
+                                    () => Store.p.setDouble('margin', v))),
+                        ]),
+                        const SizedBox(height: 14),
+                        Row(children: [
+                          const Text('Justify text',
+                              style: TextStyle(color: espresso)),
+                          const Spacer(),
+                          SpringSwitch(
+                              value: Store.p.getBool('justify') ?? false,
+                              onChanged: (v) => setState(
+                                  () => Store.p.setBool('justify', v))),
+                        ]),
+                      ]),
+                ),
+              ]),
+        ),
+      ]),
+    );
   }
 }
