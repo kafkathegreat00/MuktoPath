@@ -3593,12 +3593,45 @@ class _SettingsState extends State<SettingsPage> {
             style: TextStyle(color: Color(0xFFA8321F))),
       ),
       const SizedBox(height: 36),
-      const Row(children: [
-        LogoMark(size: 36),
-        SizedBox(width: 12),
-        Expanded(child: Text('Path v2.7\nRead freely, every time.',
-            style: TextStyle(color: muted, height: 1.5))),
-      ]),
+      const SectionHead('02', 'About'),
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: espresso.withValues(alpha: .08)),
+          boxShadow: [BoxShadow(color: espresso.withValues(alpha: .05),
+              blurRadius: 16, offset: const Offset(0, 6))],
+        ),
+        child: Row(children: [
+          const LogoMark(size: 54),
+          const SizedBox(width: 16),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('MADE BY',
+                  style: TextStyle(color: orange, fontSize: 11,
+                      fontWeight: FontWeight.w800, letterSpacing: 2.4)),
+              const SizedBox(height: 2),
+              const Text('Salman',
+                  style: TextStyle(color: espresso, fontSize: 24,
+                      fontWeight: FontWeight.w800, letterSpacing: -.3)),
+              const SizedBox(height: 2),
+              const Text('Path — read freely, every time.',
+                  style: TextStyle(color: muted, height: 1.4)),
+            ],
+          )),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+                color: orange.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(999)),
+            child: Text('v3.0',
+                style: TextStyle(color: orange, fontSize: 12,
+                    fontWeight: FontWeight.w800)),
+          ),
+        ]),
+      ),
     ]);
   }
 }
