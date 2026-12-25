@@ -1,1 +1,1 @@
-// Samples removed in v2.5.
+// Stub on rongtuli-build branch.

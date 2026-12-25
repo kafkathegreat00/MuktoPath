@@ -1,7 +1,3 @@
-# MuktoPath (মুক্তপাঠ)
-
-Read any Medium article, wall-free. Paste a link, read clean.
-Bookmarks, history, notes, themes, PDF export.
-
-Flutter Android app by Naimur Rahman Salman.
-APK builds run on GitHub Actions; see Releases for the direct APK.
+# RongTuli
+Mobile-first Photoshop-like image editor. Layers, masks, adjustment layers, text, brush/eraser, selections, blend modes, undo/redo, PNG/JPG export, non-destructive project JSON, basic layered PSD import (8-bit RGB). Offline.
+Build: flutter build apk --release
